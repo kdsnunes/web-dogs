@@ -13,7 +13,8 @@ const roadmap = [
   { phase: 'Configurações & Equipe', done: true },
   { phase: 'Shows — Calendário & Campanha', done: true },
   { phase: 'Shows — Títulos & homologações (simulação 2026)', done: true },
-  { phase: 'Shows — Resultados de pista & importador DogShow', done: false },
+  { phase: 'Shows — Resultados de pista & requisitos dos títulos (coletor DogShow)', done: true },
+  { phase: 'Shows — País dos árbitros (títulos pan-americanos e internacionais)', done: false },
 ];
 
 export function DashboardPage() {

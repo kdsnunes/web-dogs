@@ -10,16 +10,18 @@ import {
   Award,
 } from 'lucide-react';
 import { useOrganization } from '@/modules/organization/useOrganization';
-import { useDogs } from '@/modules/dogs/hooks';
 import { Button } from '@/components/ui';
 import { formatDateBR, todayISO } from '@/lib/date';
 import { useShows, useShowPlans, useDeleteShow } from './hooks';
+import { ResultsTab } from './ResultsTab';
 import { ShowFormDialog } from './ShowFormDialog';
 import { ShowPlansDialog } from './ShowPlansDialog';
+import { SourceCalendar } from './SourceCalendar';
 import { TitlesTab } from './TitlesTab';
 import { showPlanStatusLabels, type Show, type ShowPlan } from './types';
 
 type Tab = 'calendario' | 'resultados' | 'titulos';
+type CalendarView = 'meus' | 'fontes';
 
 const currentYear = new Date().getFullYear();
 const yearOptions = [currentYear - 1, currentYear, currentYear + 1];
@@ -33,7 +35,7 @@ export function ShowsPage() {
       <header className="mb-6">
         <h1 className="text-2xl font-semibold text-ink">Shows</h1>
         <p className="mt-1 text-sm text-ink-muted">
-          Calendário de exposições e acompanhamento dos cães em campanha.
+          Calendário de exposições, resultados de pista e títulos dos cães.
         </p>
       </header>
 
@@ -88,6 +90,7 @@ function CalendarTab({ orgId }: { orgId: string | undefined }) {
   const { data: plans } = useShowPlans();
   const deleteShow = useDeleteShow();
 
+  const [view, setView] = useState<CalendarView>('meus');
   const [dialog, setDialog] = useState(false);
   const [editing, setEditing] = useState<Show | null>(null);
   const [plansFor, setPlansFor] = useState<Show | null>(null);
@@ -132,14 +135,37 @@ function CalendarTab({ orgId }: { orgId: string | undefined }) {
             </button>
           ))}
         </div>
-        <Button onClick={openNew} disabled={!orgId}>
-          <Plus size={18} /> Novo show
-        </Button>
+        <div className="flex gap-1 rounded-lg border border-black/10 bg-paper-card p-1">
+          {(
+            [
+              ['meus', 'Meus shows'],
+              ['fontes', 'Calendário DogShow'],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setView(value)}
+              className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
+                value === view ? 'bg-brand text-white' : 'text-ink-soft hover:bg-paper-alt'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {view === 'meus' && (
+          <Button onClick={openNew} disabled={!orgId}>
+            <Plus size={18} /> Novo show
+          </Button>
+        )}
       </div>
 
-      {isLoading && <p className="text-sm text-ink-muted">Carregando…</p>}
+      {view === 'fontes' && <SourceCalendar year={year} orgId={orgId} shows={shows ?? []} />}
 
-      {!isLoading && shows && shows.length === 0 && (
+      {view === 'meus' && isLoading && <p className="text-sm text-ink-muted">Carregando…</p>}
+
+      {view === 'meus' && !isLoading && shows && shows.length === 0 && (
         <div className="grid place-items-center rounded-2xl border border-dashed border-black/10 py-16 text-center">
           <div className="max-w-sm">
             <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-paper-alt text-ink-muted">
@@ -147,13 +173,21 @@ function CalendarTab({ orgId }: { orgId: string | undefined }) {
             </div>
             <p className="text-sm text-ink-soft">Nenhum show cadastrado em {year}.</p>
             <p className="mt-1 text-xs text-ink-muted">
-              Adicione manualmente por enquanto. O importador do DogShow virá depois.
+              Adicione manualmente ou escolha um evento em{' '}
+              <button
+                type="button"
+                className="font-medium text-brand hover:underline"
+                onClick={() => setView('fontes')}
+              >
+                Calendário DogShow
+              </button>
+              .
             </p>
           </div>
         </div>
       )}
 
-      {!isLoading && shows && shows.length > 0 && (
+      {view === 'meus' && !isLoading && shows && shows.length > 0 && (
         <ul className="space-y-3">
           {shows.map((show) => {
             const past = show.event_date < today;
@@ -242,80 +276,6 @@ function CalendarTab({ orgId }: { orgId: string | undefined }) {
           />
         </>
       )}
-    </div>
-  );
-}
-
-function ResultsTab() {
-  const { data: dogs } = useDogs();
-  const { data: plans } = useShowPlans();
-
-  const campaignDogs = (dogs ?? []).filter((d) => d.in_campaign);
-
-  const countsByDog = useMemo(() => {
-    const map = new Map<string, { pretendido: number; confirmado: number }>();
-    for (const p of plans ?? []) {
-      const c = map.get(p.dog_id) ?? { pretendido: 0, confirmado: 0 };
-      c[p.status] += 1;
-      map.set(p.dog_id, c);
-    }
-    return map;
-  }, [plans]);
-
-  if (campaignDogs.length === 0) {
-    return (
-      <div className="grid place-items-center rounded-2xl border border-dashed border-black/10 py-16 text-center">
-        <div className="max-w-sm">
-          <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-paper-alt text-ink-muted">
-            <Trophy size={22} />
-          </div>
-          <p className="text-sm text-ink-soft">Nenhum cão em campanha.</p>
-          <p className="mt-1 text-xs text-ink-muted">
-            Marque um cão como <strong>em campanha</strong> no cadastro de Cães para acompanhá-lo
-            aqui.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div>
-      <div className="mb-4 flex items-start gap-3 rounded-xl border border-gold/20 bg-gold/5 px-4 py-3 text-sm text-ink-soft">
-        <Award size={18} className="mt-0.5 text-gold" />
-        <div>
-          <strong className="text-ink">Resultados de pista.</strong> Esta seção vai consolidar os
-          resultados obtidos (CACs, CGC, juízes) e o quanto falta em pista para cada título — virá
-          junto com o importador do DogShow. A gestão de títulos e homologações já está na aba{' '}
-          <strong className="text-ink">Títulos</strong>. Por enquanto, mostramos a participação
-          planejada em shows.
-        </div>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        {campaignDogs.map((dog) => {
-          const counts = countsByDog.get(dog.id) ?? { pretendido: 0, confirmado: 0 };
-          return (
-            <div key={dog.id} className="rounded-2xl border border-black/5 bg-paper-card p-4 shadow-sm">
-              <div className="flex items-center gap-2">
-                <Trophy size={16} className="text-gold" />
-                <span className="font-medium text-ink">{dog.name}</span>
-              </div>
-              {dog.registered_name && (
-                <p className="mt-0.5 text-xs text-ink-muted">{dog.registered_name}</p>
-              )}
-              <div className="mt-3 flex gap-4 text-sm text-ink-soft">
-                <span>
-                  Confirmados: <strong className="text-brand">{counts.confirmado}</strong>
-                </span>
-                <span>
-                  Pretendidos: <strong className="text-amber-700">{counts.pretendido}</strong>
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
     </div>
   );
 }

@@ -14,7 +14,10 @@ import {
 } from './titles';
 import type { DogTitleFormValues } from './titlesApi';
 
-function toDefaults(title: DogTitle | null): DogTitleFormValues {
+function toDefaults(
+  title: DogTitle | null,
+  preset?: Partial<DogTitleFormValues>,
+): DogTitleFormValues {
   return {
     title_catalog_id: title?.title_catalog_id ?? titleCatalog[0].id,
     eligibility: title?.eligibility ?? 'NOT_STARTED',
@@ -28,6 +31,8 @@ function toDefaults(title: DogTitle | null): DogTitleFormValues {
     homologated_on: title?.homologated_on ?? '',
     protocol: title?.protocol ?? '',
     notes: title?.notes ?? '',
+    // Sugestões vindas dos resultados de pista valem só para um registro novo.
+    ...(title ? {} : preset),
   };
 }
 
@@ -35,6 +40,7 @@ export function TitleFormDialog({
   open,
   onClose,
   title,
+  preset,
   dogId,
   dogName,
   organizationId,
@@ -42,6 +48,8 @@ export function TitleFormDialog({
   open: boolean;
   onClose: () => void;
   title: DogTitle | null;
+  /** Valores sugeridos para um registro novo (ex.: título e fechamento calculados em pista). */
+  preset?: Partial<DogTitleFormValues>;
   dogId: string;
   dogName: string;
   organizationId: string;
@@ -53,11 +61,11 @@ export function TitleFormDialog({
     handleSubmit,
     reset,
     formState: { isSubmitting },
-  } = useForm<DogTitleFormValues>({ defaultValues: toDefaults(title) });
+  } = useForm<DogTitleFormValues>({ defaultValues: toDefaults(title, preset) });
 
   useEffect(() => {
-    if (open) reset(toDefaults(title));
-  }, [open, title, reset]);
+    if (open) reset(toDefaults(title, preset));
+  }, [open, title, preset, reset]);
 
   async function onSubmit(values: DogTitleFormValues) {
     await upsert.mutateAsync({

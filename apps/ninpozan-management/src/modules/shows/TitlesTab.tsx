@@ -2,9 +2,15 @@ import { useMemo, useState } from 'react';
 import { Award, Pencil, Plus, Trash2, Trophy } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { useDogs } from '@/modules/dogs/hooks';
-import { useDeleteDogTitle, useDogTitles } from './hooks';
+import { sexLabels } from '@/modules/dogs/types';
+import { formatDateBR, todayISO } from '@/lib/date';
+import { useDeleteDogTitle, useDogTitles, usePistaResults } from './hooks';
+import { groupResultsByDog } from './pista';
+import { evaluateDog, type DogProgress, type TrackProgress } from './progress';
 import { TitleFormDialog } from './TitleFormDialog';
+import { TrackProgressList } from './TrackProgressList';
 import { titleById } from './titleCatalog';
+import type { DogTitleFormValues } from './titlesApi';
 import {
   classifyTitle,
   computeTotals,
@@ -28,18 +34,47 @@ const bucketStyle: Record<Exclude<TitleBucket, 'NONE'>, { label: string; classNa
   E: { label: 'Em evolução (potencial)', className: 'bg-sky-100 text-sky-800' },
 };
 
+type Scope = 'campanha' | 'todos';
+
+/** Sugestão de registro a partir do que foi calculado em pista; o usuário confere e salva. */
+function presetFromTrack(track: TrackProgress): Partial<DogTitleFormValues> {
+  const granted = track.state === 'GRANTED_BY_CLASS';
+  const notes = [
+    granted && track.impliedBy
+      ? `Inscrito na classe ${track.impliedBy.classCode} desde ${formatDateBR(track.impliedBy.date)} (resultados coletados).`
+      : '',
+    track.completedOn
+      ? `Contagens fechadas em pista em ${formatDateBR(track.completedOn)} (resultados coletados).`
+      : '',
+  ].filter(Boolean);
+  return {
+    title_catalog_id: track.titleId,
+    eligibility:
+      granted || track.state === 'COMPLETE'
+        ? 'ELIGIBLE'
+        : track.state === 'PENDING_CHECK'
+          ? 'UNKNOWN'
+          : 'IN_PROGRESS',
+    declared_completed_on: track.completedOn ?? '',
+    notes: notes.join(' '),
+  };
+}
+
 export function TitlesTab({ orgId }: { orgId: string | undefined }) {
   const { data: dogs } = useDogs();
   const { data: titles } = useDogTitles();
+  const { data: results, error: resultsError } = usePistaResults(dogs);
   const deleteTitle = useDeleteDogTitle();
 
   const [targetYear, setTargetYear] = useState(defaultTargetYear);
   const [goal, setGoal] = useState<string>(() => localStorage.getItem(META_KEY) ?? '');
-  const [dialog, setDialog] = useState<{ dogId: string; dogName: string; title: DogTitle | null } | null>(
-    null,
-  );
-
-  const campaignDogs = (dogs ?? []).filter((d) => d.in_campaign);
+  const [scope, setScope] = useState<Scope>('campanha');
+  const [dialog, setDialog] = useState<{
+    dogId: string;
+    dogName: string;
+    title: DogTitle | null;
+    preset?: Partial<DogTitleFormValues>;
+  } | null>(null);
 
   const titlesByDog = useMemo(() => {
     const map = new Map<string, DogTitle[]>();
@@ -51,12 +86,54 @@ export function TitlesTab({ orgId }: { orgId: string | undefined }) {
     return map;
   }, [titles]);
 
-  const campaignTitles = useMemo(
-    () => (titles ?? []).filter((t) => campaignDogs.some((d) => d.id === t.dog_id)),
-    [titles, campaignDogs],
+  const resultsByDog = useMemo(
+    () => groupResultsByDog(dogs ?? [], results ?? []).byDog,
+    [dogs, results],
   );
 
-  const orgTotals = computeTotals(campaignTitles, targetYear);
+  // Requisitos em pista de cada cão, a partir dos resultados coletados. Um título com
+  // homologação registrada entra como concedido, mesmo sem os resultados históricos.
+  const progressByDog = useMemo(() => {
+    const today = todayISO();
+    const map = new Map<string, DogProgress>();
+    for (const dog of dogs ?? []) {
+      map.set(
+        dog.id,
+        evaluateDog({
+          sex: dog.sex === 'macho' ? 'M' : 'F',
+          birthDate: dog.birth_date,
+          results: resultsByDog.get(dog.id) ?? [],
+          homologated: (titlesByDog.get(dog.id) ?? [])
+            .filter((t) => t.homologation === 'APPROVED')
+            .map((t) => ({
+              titleId: t.title_catalog_id,
+              date: t.homologated_on ?? t.accepted_completed_on ?? t.declared_completed_on,
+            })),
+          today,
+        }),
+      );
+    }
+    return map;
+  }, [dogs, resultsByDog, titlesByDog]);
+
+  const campaignDogs = (dogs ?? []).filter((d) => d.in_campaign);
+  const trackedDogs = (dogs ?? []).filter(
+    (d) => d.in_campaign || resultsByDog.has(d.id) || titlesByDog.has(d.id),
+  );
+  const activeScope: Scope = campaignDogs.length === 0 ? 'todos' : scope;
+  const visibleDogs = activeScope === 'campanha' ? campaignDogs : trackedDogs;
+
+  const visibleTitles = useMemo(
+    () => (titles ?? []).filter((t) => visibleDogs.some((d) => d.id === t.dog_id)),
+    [titles, visibleDogs],
+  );
+
+  const coverage = useMemo(() => {
+    const dates = (results ?? []).map((r) => r.date).sort();
+    return dates.length > 0 ? { from: dates[0]!, to: dates[dates.length - 1]! } : null;
+  }, [results]);
+
+  const orgTotals = computeTotals(visibleTitles, targetYear);
   const goalNum = Number(goal) || 0;
   const remaining = remainingToGoal(orgTotals, goalNum);
 
@@ -73,17 +150,17 @@ export function TitlesTab({ orgId }: { orgId: string | undefined }) {
     }
   }
 
-  if (campaignDogs.length === 0) {
+  if (visibleDogs.length === 0) {
     return (
       <div className="grid place-items-center rounded-2xl border border-dashed border-black/10 py-16 text-center">
         <div className="max-w-sm">
           <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-paper-alt text-ink-muted">
             <Trophy size={22} />
           </div>
-          <p className="text-sm text-ink-soft">Nenhum cão em campanha.</p>
+          <p className="text-sm text-ink-soft">Nenhum cão em campanha nem com resultados de pista.</p>
           <p className="mt-1 text-xs text-ink-muted">
             Marque um cão como <strong>em campanha</strong> no cadastro de Cães para gerenciar títulos
-            aqui.
+            aqui. Cães com resultados coletados aparecem automaticamente.
           </p>
         </div>
       </div>
@@ -101,6 +178,28 @@ export function TitlesTab({ orgId }: { orgId: string | undefined }) {
           título está <em>homologado</em> e <em>elegível no ano</em>; títulos incompletos aparecem
           como potencial e não somam ao ranking.
         </div>
+      </div>
+
+      {/* De onde vêm os requisitos em pista */}
+      <div className="mb-4 rounded-xl border border-black/5 bg-paper-card px-4 py-3 text-sm text-ink-soft">
+        {resultsError ? (
+          <span className="text-red-700">
+            Não foi possível ler os resultados coletados: {(resultsError as Error).message}
+          </span>
+        ) : coverage ? (
+          <>
+            <strong className="text-ink">Requisitos em pista</strong> calculados com os resultados
+            coletados de {formatDateBR(coverage.from)} a {formatDateBR(coverage.to)}. Certificados e
+            títulos anteriores a esse período não entram na conta: registre os títulos já homologados
+            para o cálculo partir deles. O país de filiação dos árbitros ainda não é conhecido, então
+            os títulos que dependem dele ficam como <em>a confirmar</em>.
+          </>
+        ) : (
+          <>
+            <strong className="text-ink">Requisitos em pista:</strong> ainda não há resultados
+            coletados para os cães do cadastro.
+          </>
+        )}
       </div>
 
       {/* Controles + resumo */}
@@ -134,6 +233,27 @@ export function TitlesTab({ orgId }: { orgId: string | undefined }) {
             />
           </label>
         </div>
+        {campaignDogs.length > 0 && trackedDogs.length > campaignDogs.length && (
+          <div className="flex gap-1 rounded-lg border border-black/10 bg-paper-card p-1">
+            {(
+              [
+                ['campanha', `Em campanha (${campaignDogs.length})`],
+                ['todos', `Todos com resultados (${trackedDogs.length})`],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setScope(value)}
+                className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
+                  value === activeScope ? 'bg-brand text-white' : 'text-ink-soft hover:bg-paper-alt'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -160,11 +280,13 @@ export function TitlesTab({ orgId }: { orgId: string | undefined }) {
         </div>
       )}
 
-      {/* Cães em campanha */}
+      {/* Cães */}
       <div className="space-y-4">
-        {campaignDogs.map((dog) => {
+        {visibleDogs.map((dog) => {
           const dogTitles = titlesByDog.get(dog.id) ?? [];
           const dogTotals = computeTotals(dogTitles, targetYear);
+          const progress = progressByDog.get(dog.id);
+          const resultCount = resultsByDog.get(dog.id)?.length ?? 0;
           return (
             <div key={dog.id} className="rounded-2xl border border-black/5 bg-paper-card p-4 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -174,7 +296,13 @@ export function TitlesTab({ orgId }: { orgId: string | undefined }) {
                     <span className="font-medium text-ink">{dog.name}</span>
                   </div>
                   <p className="mt-0.5 text-xs text-ink-muted">
-                    {dogTotals.H} homologados · {dogTotals.P} prontos · {dogTotals.E} potencial
+                    {[dog.registered_name, sexLabels[dog.sex], `${resultCount} resultado(s) em pista`]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                  <p className="mt-0.5 text-xs text-ink-muted">
+                    Ranking {targetYear}: {dogTotals.H} homologados · {dogTotals.P} prontos ·{' '}
+                    {dogTotals.E} potencial
                   </p>
                 </div>
                 <Button
@@ -187,8 +315,26 @@ export function TitlesTab({ orgId }: { orgId: string | undefined }) {
                 </Button>
               </div>
 
+              {progress && (
+                <TrackProgressList
+                  progress={progress}
+                  records={dogTitles}
+                  onRegister={(track) =>
+                    setDialog({
+                      dogId: dog.id,
+                      dogName: dog.name,
+                      title: null,
+                      preset: presetFromTrack(track),
+                    })
+                  }
+                />
+              )}
+
               {dogTitles.length > 0 && (
                 <div className="mt-3 overflow-x-auto">
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                    Títulos registrados
+                  </p>
                   <table className="w-full min-w-[640px] text-left text-sm">
                     <thead>
                       <tr className="border-b border-black/5 text-xs uppercase tracking-wide text-ink-muted">
@@ -263,7 +409,10 @@ export function TitlesTab({ orgId }: { orgId: string | undefined }) {
               )}
 
               {dogTitles.length === 0 && (
-                <p className="mt-3 text-xs text-ink-muted">Nenhum título registrado ainda.</p>
+                <p className="mt-3 text-xs text-ink-muted">
+                  Nenhum título registrado ainda. Pontos do ranking só contam com o título registrado
+                  e homologado.
+                </p>
               )}
             </div>
           );
@@ -275,6 +424,7 @@ export function TitlesTab({ orgId }: { orgId: string | undefined }) {
           open={!!dialog}
           onClose={() => setDialog(null)}
           title={dialog.title}
+          preset={dialog.preset}
           dogId={dialog.dogId}
           dogName={dialog.dogName}
           organizationId={orgId}

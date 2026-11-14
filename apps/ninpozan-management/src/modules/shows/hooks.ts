@@ -15,7 +15,32 @@ import {
   upsertDogTitle,
   type DogTitleFormValues,
 } from './titlesApi';
+import { listPistaEvents, listPistaResults } from './pistaApi';
+import type { DogIdentity } from './pista';
 import type { ShowPlanStatus } from './types';
+
+/** Calendário coletado das fontes (DogShow etc.) em um ano. */
+export function usePistaEvents(year: number) {
+  return useQuery({ queryKey: ['pista-events', year], queryFn: () => listPistaEvents(year) });
+}
+
+/** Resultados de pista coletados para os cães informados (todos os anos coletados). */
+export function usePistaResults(dogs: DogIdentity[] | undefined) {
+  const identities = (dogs ?? []).map((d) => ({
+    id: d.id,
+    registration_number: d.registration_number,
+    registered_name: d.registered_name,
+  }));
+  const key = identities
+    .map((d) => `${d.registration_number ?? ''}|${d.registered_name ?? ''}`)
+    .sort()
+    .join(';');
+  return useQuery({
+    queryKey: ['pista-results', key],
+    queryFn: () => listPistaResults(identities),
+    enabled: dogs !== undefined,
+  });
+}
 
 export function useShows(year: number) {
   return useQuery({ queryKey: ['shows', year], queryFn: () => listShows(year) });
