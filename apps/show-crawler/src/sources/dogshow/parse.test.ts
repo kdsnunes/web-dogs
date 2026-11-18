@@ -4,9 +4,11 @@ import {
   parseAwards,
   parseBreedMap,
   parseCity,
+  parseCircularPage,
   parseEvents,
   parseResultsIndex,
   parseSiglas,
+  resolvePdfUrl,
 } from './parse';
 
 const fixture = (name: string) =>
@@ -31,6 +33,7 @@ describe('parseEvents', () => {
       country: 'BR',
       hasResults: false,
       registrationOpen: true,
+      hasCircular: true,
     });
   });
 
@@ -43,11 +46,34 @@ describe('parseEvents', () => {
       state: null,
       hasResults: true,
       registrationOpen: false,
+      hasCircular: true,
     });
   });
 
   it('acusa página sem eventos em vez de devolver lista vazia', () => {
     expect(() => parseEvents('<html><body><table></table></body></html>')).toThrow(/layout/);
+  });
+});
+
+describe('parseCircularPage', () => {
+  const pageUrl = 'https://www.dogshow.com.br/Circular/circular.asp';
+
+  it('resolve o PDF aberto dentro do visualizador do site', () => {
+    const html =
+      '<iframe src="../pdfviewer/web/viewer.html?file=../../Circular/rad0A30D.tmp.pdf"></iframe>';
+    expect(parseCircularPage(html, pageUrl)).toEqual([
+      { url: 'https://www.dogshow.com.br/Circular/rad0A30D.tmp.pdf' },
+    ]);
+  });
+
+  it('aceita um link direto e ignora o restante da página', () => {
+    const html = '<a href="https://exemplo.test/extra.pdf">anexo</a><a href="#topo">topo</a>';
+    expect(parseCircularPage(html, pageUrl)).toEqual([{ url: 'https://exemplo.test/extra.pdf' }]);
+  });
+
+  it('não inventa um PDF quando a página não tem documento', () => {
+    expect(parseCircularPage('<p>sem circular</p>', pageUrl)).toEqual([]);
+    expect(resolvePdfUrl('#', pageUrl)).toBeNull();
   });
 });
 

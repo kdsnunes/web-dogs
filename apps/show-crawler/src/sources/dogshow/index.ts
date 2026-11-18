@@ -2,7 +2,13 @@ import { HttpSession, Throttle } from '../../core/http';
 import type { BreedJudgement, ShowEvent } from '../../core/model';
 import { SourceError, type ResultsQuery, type Source } from '../../core/source';
 import { normalizeKey } from '../../core/text';
-import { DOGSHOW_ID, parseBreedMap, parseEvents, parseResultsIndex } from './parse';
+import {
+  DOGSHOW_ID,
+  parseBreedMap,
+  parseCircularPage,
+  parseEvents,
+  parseResultsIndex,
+} from './parse';
 
 const BASE = 'https://www.dogshow.com.br';
 
@@ -82,6 +88,39 @@ export class DogShowSource implements Source {
       }
     }
     return judgements;
+  }
+
+  /**
+   * Abre a circular do evento e baixa os PDFs. O endereço do arquivo é temporário e só
+   * funciona na mesma sessão, por isso a página e o download acontecem juntos.
+   */
+  async readCirculars(event: ShowEvent): Promise<{ pageUrl: string; files: { url: string; bytes: Uint8Array }[] }> {
+    const session = this.newSession();
+    const calendar = `${BASE}/Eventos/eventos.asp?ano=${event.date.slice(0, 4)}`;
+    await session.get(calendar);
+    const page = await session.postForm(
+      `${BASE}/Circular/ativacircular.asp`,
+      { txtCodEvento: event.sourceEventId, Fase: '', txtAnoEvento: '' },
+      calendar,
+    );
+    const documents = parseCircularPage(page.body, page.url);
+    if (documents.length === 0) {
+      throw new SourceError(this.id, 'página da circular sem o PDF (o visualizador mudou?)');
+    }
+
+    const files: { url: string; bytes: Uint8Array }[] = [];
+    for (const document of documents) {
+      const file = await session.getBytes(document.url, page.url);
+      const magic = new TextDecoder().decode(file.bytes.subarray(0, 5));
+      if (magic !== '%PDF-') {
+        throw new SourceError(
+          this.id,
+          `o endereço da circular não devolveu um PDF (${file.contentType ?? 'sem tipo'})`,
+        );
+      }
+      files.push({ url: file.url, bytes: file.bytes });
+    }
+    return { pageUrl: page.url, files };
   }
 
   private assertSameEvent(event: ShowEvent, pageDate: string | null, where: string): void {

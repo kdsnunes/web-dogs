@@ -79,6 +79,25 @@ export const rankingLabels: Record<TitleRanking, string> = {
  */
 export type TitleBucket = 'H' | 'P' | 'R' | 'E' | 'NONE';
 
+/** Afixo do canil no nome de registro. O ranking de criador só soma cão que começa com ele. */
+export const KENNEL_AFFIX = 'NINPOZAN';
+
+/** Sugestão a partir do nome. O que vale no ranking é a flag `bred_by_kennel` do cadastro. */
+export function isKennelBred(registeredName: string | null | undefined): boolean {
+  if (!registeredName) return false;
+  const name = registeredName.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().trim();
+  return name === KENNEL_AFFIX || name.startsWith(`${KENNEL_AFFIX} `);
+}
+
+/** Entra na soma do ranking. Sem a coluna no banco, usa o afixo do nome até a migração 0014. */
+export function countsForKennelRanking(dog: {
+  bred_by_kennel?: boolean | null;
+  registered_name?: string | null;
+}): boolean {
+  if (typeof dog.bred_by_kennel === 'boolean') return dog.bred_by_kennel;
+  return isKennelBred(dog.registered_name);
+}
+
 export function classifyTitle(t: DogTitle, targetYear: number): TitleBucket {
   if (t.homologation === 'REJECTED' || t.homologation === 'REVOKED') return 'NONE';
 

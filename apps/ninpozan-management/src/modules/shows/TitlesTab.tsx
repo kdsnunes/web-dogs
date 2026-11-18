@@ -8,12 +8,14 @@ import { useDeleteDogTitle, useDogTitles, usePistaResults } from './hooks';
 import { groupResultsByDog } from './pista';
 import { evaluateDog, type DogProgress, type TrackProgress } from './progress';
 import { TitleFormDialog } from './TitleFormDialog';
+import { DogCircularNotes } from './CircularQueue';
 import { TrackProgressList } from './TrackProgressList';
 import { titleById } from './titleCatalog';
 import type { DogTitleFormValues } from './titlesApi';
 import {
   classifyTitle,
   computeTotals,
+  countsForKennelRanking,
   eligibilityLabels,
   homologationLabels,
   rankingLabels,
@@ -133,7 +135,14 @@ export function TitlesTab({ orgId }: { orgId: string | undefined }) {
     return dates.length > 0 ? { from: dates[0]!, to: dates[dates.length - 1]! } : null;
   }, [results]);
 
-  const orgTotals = computeTotals(visibleTitles, targetYear);
+  const kennelTitles = useMemo(
+    () =>
+      visibleTitles.filter((title) =>
+        countsForKennelRanking((dogs ?? []).find((dog) => dog.id === title.dog_id) ?? {}),
+      ),
+    [visibleTitles, dogs],
+  );
+  const orgTotals = computeTotals(kennelTitles, targetYear);
   const goalNum = Number(goal) || 0;
   const remaining = remainingToGoal(orgTotals, goalNum);
 
@@ -175,8 +184,9 @@ export function TitlesTab({ orgId }: { orgId: string | undefined }) {
         <div>
           <strong>Simulação com regras de 2026 — aguardando o regulamento 2027.</strong> Os pontos
           são da tabela do art. 2 (edição 2026) e valem como projeção. Pontos só contam quando o
-          título está <em>homologado</em> e <em>elegível no ano</em>; títulos incompletos aparecem
-          como potencial e não somam ao ranking.
+          título está <em>homologado</em> e <em>elegível no ano</em>, e o cão está marcado como da
+          sua criação no cadastro. Título de outro cão fica registrado, mas não entra nesta soma.
+          Títulos incompletos aparecem como potencial e não somam ao ranking.
         </div>
       </div>
 
@@ -284,6 +294,7 @@ export function TitlesTab({ orgId }: { orgId: string | undefined }) {
       <div className="space-y-4">
         {visibleDogs.map((dog) => {
           const dogTitles = titlesByDog.get(dog.id) ?? [];
+          const bred = countsForKennelRanking(dog);
           const dogTotals = computeTotals(dogTitles, targetYear);
           const progress = progressByDog.get(dog.id);
           const resultCount = resultsByDog.get(dog.id)?.length ?? 0;
@@ -301,8 +312,9 @@ export function TitlesTab({ orgId }: { orgId: string | undefined }) {
                       .join(' · ')}
                   </p>
                   <p className="mt-0.5 text-xs text-ink-muted">
-                    Ranking {targetYear}: {dogTotals.H} homologados · {dogTotals.P} prontos ·{' '}
-                    {dogTotals.E} potencial
+                    {bred
+                      ? `Ranking ${targetYear}: ${dogTotals.H} homologados · ${dogTotals.P} prontos · ${dogTotals.E} potencial`
+                      : `Fora da soma do canil em ${targetYear}: ${dogTotals.H} homologados neste cão. Ele não está marcado como da sua criação.`}
                   </p>
                 </div>
                 <Button
@@ -314,6 +326,11 @@ export function TitlesTab({ orgId }: { orgId: string | undefined }) {
                   <Plus size={16} /> Título
                 </Button>
               </div>
+
+              <DogCircularNotes
+                year={coverage ? Number(coverage.to.slice(0, 4)) : targetYear}
+                results={resultsByDog.get(dog.id) ?? []}
+              />
 
               {progress && (
                 <TrackProgressList
@@ -351,7 +368,12 @@ export function TitlesTab({ orgId }: { orgId: string | undefined }) {
                       {dogTitles.map((t) => {
                         const cat = titleById(t.title_catalog_id);
                         const bucket = classifyTitle(t, targetYear);
-                        const chip = bucket === 'NONE' ? null : bucketStyle[bucket];
+                        const chip =
+                          !bred && bucket === 'H'
+                            ? { label: 'Homologado (não soma no canil)', className: 'bg-paper-alt text-ink-soft' }
+                            : bucket === 'NONE'
+                              ? null
+                              : bucketStyle[bucket];
                         return (
                           <tr key={t.id} className="border-b border-black/5 last:border-0">
                             <td className="py-2 pr-3 text-ink">{cat?.titulo ?? t.title_catalog_id}</td>

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { dogFormSchema, type DogFormValues } from './schema';
+import { isKennelBred } from '@/modules/shows/titles';
 import { useCreateDog, useUpdateDog } from './hooks';
 import { Button, LabeledInput, LabeledSelect, LabeledTextarea, Modal } from '@/components/ui';
 import type { Dog } from './types';
@@ -18,6 +19,7 @@ function toDefaults(dog: Dog | null): DogFormValues {
     registration_number: dog?.registration_number ?? '',
     status: dog?.status ?? 'ativo',
     in_campaign: dog?.in_campaign ?? false,
+    bred_by_kennel: dog?.bred_by_kennel ?? isKennelBred(dog?.registered_name),
     notes: dog?.notes ?? '',
   };
 }
@@ -40,7 +42,8 @@ export function DogFormDialog({
     register,
     handleSubmit,
     reset,
-    formState: { errors, isSubmitting },
+    setValue,
+    formState: { errors, isSubmitting, dirtyFields },
   } = useForm<DogFormValues>({
     resolver: zodResolver(dogFormSchema),
     defaultValues: toDefaults(dog),
@@ -66,7 +69,12 @@ export function DogFormDialog({
         <LabeledInput
           label="Nome de registro (pedigree)"
           error={errors.registered_name?.message}
-          {...register('registered_name')}
+          {...register('registered_name', {
+            onBlur: (event) => {
+              if (dog || dirtyFields.bred_by_kennel) return;
+              setValue('bred_by_kennel', isKennelBred(event.target.value));
+            },
+          })}
         />
         <div className="grid grid-cols-2 gap-4">
           <LabeledInput label="Raça" error={errors.breed?.message} {...register('breed')} />
@@ -102,6 +110,20 @@ export function DogFormDialog({
           error={errors.registration_number?.message}
           {...register('registration_number')}
         />
+        <label className="flex items-center gap-3 rounded-lg border border-black/10 bg-paper-alt/40 px-3 py-2.5">
+          <input
+            type="checkbox"
+            className="h-4 w-4 rounded border-black/20 text-brand focus:ring-brand/30"
+            {...register('bred_by_kennel')}
+          />
+          <span className="text-sm">
+            <span className="font-medium text-ink">Da minha criação</span>
+            <span className="block text-xs text-ink-muted">
+              Os pontos deste cão entram no ranking do canil. Cão de outro criador fica no cadastro e
+              na campanha, sem somar.
+            </span>
+          </span>
+        </label>
         <label className="flex items-center gap-3 rounded-lg border border-black/10 bg-paper-alt/40 px-3 py-2.5">
           <input
             type="checkbox"

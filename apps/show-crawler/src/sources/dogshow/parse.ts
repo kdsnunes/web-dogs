@@ -48,6 +48,7 @@ export function parseEvents(html: string): ParsedEvents {
       country: 'BR',
       hasResults: row.find('a[href*="ativaresultadoget.asp"]').length > 0,
       registrationOpen: row.find('a[href*="ativainscricaoget.asp"]').length > 0,
+      hasCircular: row.find('a[id^="Circular"]').length > 0,
     });
   });
   return { events, warnings };
@@ -243,6 +244,47 @@ export function parseAwards(raw: string): Award[] {
     else awards.push({ code: token, points: null });
   }
   return awards;
+}
+
+export interface ParsedCircularFile {
+  /** URL absoluta do PDF, já resolvida quando ele abre dentro do visualizador. */
+  url: string;
+}
+
+/**
+ * A circular abre numa página com o PDF dentro do visualizador do próprio site
+ * (`viewer.html?file=...`), não num link direto. Resolve o endereço real do arquivo,
+ * inclusive com caminho relativo (`../../Circular/algo.pdf`).
+ */
+export function parseCircularPage(html: string, pageUrl: string): ParsedCircularFile[] {
+  const $ = cheerio.load(html);
+  const urls = new Set<string>();
+  $('iframe[src], a[href]').each((_, el) => {
+    const raw = $(el).attr('src') ?? $(el).attr('href') ?? '';
+    const url = resolvePdfUrl(raw, pageUrl);
+    if (url) urls.add(url);
+  });
+  return [...urls].map((url) => ({ url }));
+}
+
+/** Resolve um link de PDF, direto ou pelo parâmetro `file` do visualizador. */
+export function resolvePdfUrl(raw: string, pageUrl: string): string | null {
+  if (!raw || raw === '#') return null;
+  let absolute: URL;
+  try {
+    absolute = new URL(raw, pageUrl);
+  } catch {
+    return null;
+  }
+  if (/\.pdf$/i.test(absolute.pathname)) return absolute.toString();
+  const file = absolute.searchParams.get('file');
+  if (!file) return null;
+  try {
+    const pdf = new URL(file, absolute);
+    return /\.pdf$/i.test(pdf.pathname) ? pdf.toString() : null;
+  } catch {
+    return null;
+  }
 }
 
 /** "(MR)(MJ)" → ["MR", "MJ"]. */

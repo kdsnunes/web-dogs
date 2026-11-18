@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { classifyTitle, computeTotals, remainingToGoal, type DogTitle } from './titles';
+import {
+  classifyTitle,
+  computeTotals,
+  countsForKennelRanking,
+  isKennelBred,
+  remainingToGoal,
+  type DogTitle,
+} from './titles';
 
 function make(partial: Partial<DogTitle>): DogTitle {
   return {
@@ -106,6 +113,22 @@ describe('computeTotals', () => {
     expect(totals.H).toBe(0);
     expect(totals.P).toBe(0);
     expect(totals.projection).toBe(0);
+  });
+});
+
+describe('isKennelBred', () => {
+  it('reconhece o afixo no começo do nome e deixa de fora o cão de outro canil', () => {
+    expect(isKennelBred('NINPOZAN CALM DOWN CALABRESO')).toBe(true);
+    expect(isKennelBred('ninpozan tango orange')).toBe(true);
+    expect(isKennelBred('VORMUND GLASTONBURY')).toBe(false);
+    expect(isKennelBred('VORMUND WITH LOVE NINPOZAN')).toBe(false);
+    expect(isKennelBred(null)).toBe(false);
+  });
+
+  it('a flag do cadastro decide a soma, mesmo quando o nome sugere o contrário', () => {
+    expect(countsForKennelRanking({ bred_by_kennel: true, registered_name: 'VORMUND GLASTONBURY' })).toBe(true);
+    expect(countsForKennelRanking({ bred_by_kennel: false, registered_name: 'NINPOZAN XUXA' })).toBe(false);
+    expect(countsForKennelRanking({ registered_name: 'NINPOZAN XUXA' })).toBe(true);
   });
 });
 

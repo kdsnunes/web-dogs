@@ -3,7 +3,8 @@ import { CalendarDays, Check, ExternalLink, MapPin, Plus } from 'lucide-react';
 import { useDogs } from '@/modules/dogs/hooks';
 import { Button } from '@/components/ui';
 import { formatDateBR, formatDateTimeBR, todayISO } from '@/lib/date';
-import { useCreateShow, usePistaEvents, usePistaResults } from './hooks';
+import { CircularQueue, circularLabel, circularProgram } from './CircularQueue';
+import { useCircularOverview, useCreateShow, usePistaEvents, usePistaResults } from './hooks';
 import { groupResultsByDog, sourceLabel, sourceResultsUrl, type PistaEvent } from './pista';
 import type { Show } from './types';
 
@@ -21,6 +22,7 @@ export function SourceCalendar({
   shows: Show[];
 }) {
   const { data: events, isLoading, error } = usePistaEvents(year);
+  const circulars = useCircularOverview(year);
   const { data: dogs } = useDogs();
   const { data: results } = usePistaResults(dogs);
   const createShow = useCreateShow(orgId ?? '');
@@ -123,12 +125,16 @@ export function SourceCalendar({
         )}
       </div>
 
+      <CircularQueue year={year} />
+
       <ul className="space-y-2">
         {visible.map((event) => {
           const past = event.date < today;
           const mine = kennelResults.get(`${event.source}:${event.sourceEventId}`) ?? 0;
           const isAdded = added.has(event.sourceEventId);
           const url = event.hasResults ? sourceResultsUrl(event.source, event.sourceEventId) : null;
+          const circular = circularLabel(circulars.data, event.sourceEventId);
+          const program = circularProgram(circulars.data, event.sourceEventId);
           return (
             <li
               key={event.id}
@@ -148,6 +154,14 @@ export function SourceCalendar({
                     </span>
                   )}
                   <span>{sourceLabel(event.source)}</span>
+                  {circular && (
+                    <span
+                      className="rounded-full bg-paper-alt px-2 py-0.5 font-medium text-ink-soft"
+                      title={circular.hint}
+                    >
+                      {circular.label}
+                    </span>
+                  )}
                   {event.registrationOpen && (
                     <span className="rounded-full bg-brand/10 px-2 py-0.5 font-medium text-brand">
                       Inscrições abertas
@@ -169,6 +183,20 @@ export function SourceCalendar({
                     </a>
                   )}
                 </div>
+                {program.length > 0 && (
+                  <ul className="mt-2 space-y-0.5">
+                    <li className="text-xs text-ink-muted">Programação da circular. Não é oferta de título especial.</li>
+                      {program.map((show, index) => (
+                        <li key={`${show.name}-${index}`} className="text-xs text-ink-soft">
+                        {show.name}
+                        {show.judges.length > 0 &&
+                          ` · ${show.judges
+                            .map((judge) => (judge.country ? `${judge.name} (${judge.country})` : judge.name))
+                            .join(', ')}`}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
 
               {isAdded ? (

@@ -19,6 +19,7 @@ function toPayload(values: DogFormValues) {
     registration_number: nullable(values.registration_number),
     status: values.status,
     in_campaign: values.in_campaign ?? false,
+    bred_by_kennel: values.bred_by_kennel ?? false,
     notes: nullable(values.notes),
   };
 }

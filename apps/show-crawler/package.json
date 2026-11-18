@@ -13,8 +13,11 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@napi-rs/canvas": "0.1.80",
     "@supabase/supabase-js": "2.45.4",
-    "cheerio": "1.0.0"
+    "cheerio": "1.0.0",
+    "tesseract.js": "5.1.1",
+    "unpdf": "1.4.0"
   },
   "devDependencies": {
     "@types/node": "^20.16.10",

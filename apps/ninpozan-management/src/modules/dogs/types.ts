@@ -16,6 +16,8 @@ export interface Dog {
   photo_url: string | null;
   notes: string | null;
   in_campaign: boolean;
+  /** Da criação do canil. Só estes cães entram na soma do ranking de criador. */
+  bred_by_kennel: boolean;
   created_at: string;
   updated_at: string;
 }

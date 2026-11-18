@@ -15,6 +15,7 @@ import {
   upsertDogTitle,
   type DogTitleFormValues,
 } from './titlesApi';
+import { listCircularOverview, reviewOffering } from './circularsApi';
 import { listPistaEvents, listPistaResults } from './pistaApi';
 import type { DogIdentity } from './pista';
 import type { ShowPlanStatus } from './types';
@@ -22,6 +23,20 @@ import type { ShowPlanStatus } from './types';
 /** Calendário coletado das fontes (DogShow etc.) em um ano. */
 export function usePistaEvents(year: number) {
   return useQuery({ queryKey: ['pista-events', year], queryFn: () => listPistaEvents(year) });
+}
+
+/** Circulares, documentos e ofertas de título de um ano. */
+export function useCircularOverview(year: number) {
+  return useQuery({ queryKey: ['circulars', year], queryFn: () => listCircularOverview(year) });
+}
+
+export function useReviewOffering() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { offeringId: string; action: 'approved' | 'rejected'; note: string }) =>
+      reviewOffering(input.offeringId, input.action, input.note),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['circulars'] }),
+  });
 }
 
 /** Resultados de pista coletados para os cães informados (todos os anos coletados). */

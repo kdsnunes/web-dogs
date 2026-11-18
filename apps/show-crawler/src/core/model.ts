@@ -18,6 +18,8 @@ export interface ShowEvent {
   country: string;
   hasResults: boolean;
   registrationOpen: boolean;
+  /** A fonte publica uma circular (o regulamento do evento) para baixar. */
+  hasCircular: boolean;
 }
 
 /** Certificado ou título concedido a um cão em um julgamento, ex.: CAC, CACPAB-J, CGC-J (4 pontos). */

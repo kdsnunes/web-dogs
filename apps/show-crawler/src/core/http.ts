@@ -47,6 +47,13 @@ export interface HttpResponse {
   body: string;
 }
 
+export interface HttpBinaryResponse {
+  status: number;
+  url: string;
+  bytes: Uint8Array;
+  contentType: string | null;
+}
+
 const MAX_REDIRECTS = 5;
 
 /** Uma sessão de navegação: guarda cookies entre requisições (ex.: evento ativo no servidor). */
@@ -59,11 +66,16 @@ export class HttpSession {
   }
 
   get(url: string, referer?: string): Promise<HttpResponse> {
-    return this.request('GET', url, undefined, referer);
+    return this.request('GET', url, undefined, referer, 'text');
+  }
+
+  /** Baixa um arquivo sem decodificar como texto (PDF, por exemplo). */
+  getBytes(url: string, referer?: string): Promise<HttpBinaryResponse> {
+    return this.request('GET', url, undefined, referer, 'bytes');
   }
 
   postForm(url: string, form: Record<string, string>, referer?: string): Promise<HttpResponse> {
-    return this.request('POST', url, new URLSearchParams(form).toString(), referer);
+    return this.request('POST', url, new URLSearchParams(form).toString(), referer, 'text');
   }
 
   private async request(
@@ -71,14 +83,29 @@ export class HttpSession {
     url: string,
     body: string | undefined,
     referer: string | undefined,
-  ): Promise<HttpResponse> {
+    as: 'text',
+  ): Promise<HttpResponse>;
+  private async request(
+    method: 'GET' | 'POST',
+    url: string,
+    body: string | undefined,
+    referer: string | undefined,
+    as: 'bytes',
+  ): Promise<HttpBinaryResponse>;
+  private async request(
+    method: 'GET' | 'POST',
+    url: string,
+    body: string | undefined,
+    referer: string | undefined,
+    as: 'text' | 'bytes',
+  ): Promise<HttpResponse | HttpBinaryResponse> {
     const retries = this.options.retries ?? 2;
     let lastError: unknown;
     for (let attempt = 0; attempt <= retries; attempt++) {
       if (attempt > 0) await sleep(2000 * 2 ** (attempt - 1));
       try {
         const response = await this.options.throttle.run(() =>
-          this.follow(method, url, body, referer),
+          this.follow(method, url, body, referer, as),
         );
         if (response.status >= 500 || response.status === 429) {
           lastError = new Error(`HTTP ${response.status} em ${url}`);
@@ -99,7 +126,8 @@ export class HttpSession {
     url: string,
     body: string | undefined,
     referer: string | undefined,
-  ): Promise<HttpResponse> {
+    as: 'text' | 'bytes',
+  ): Promise<HttpResponse | HttpBinaryResponse> {
     let currentMethod = method;
     let currentUrl = url;
     let currentBody = body;
@@ -108,7 +136,8 @@ export class HttpSession {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       const headers: Record<string, string> = {
         'User-Agent': this.options.userAgent,
-        Accept: 'text/html,application/xhtml+xml',
+        // Um PDF pedido como página HTML recebe 406 neste site.
+        Accept: as === 'bytes' ? 'application/pdf,application/octet-stream,*/*;q=0.8' : 'text/html,application/xhtml+xml',
       };
       if (this.cookies.size > 0) {
         headers.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
@@ -138,10 +167,12 @@ export class HttpSession {
       }
 
       const bytes = new Uint8Array(await res.arrayBuffer());
+      const contentType = res.headers.get('content-type');
+      if (as === 'bytes') return { status: res.status, url: currentUrl, bytes, contentType };
       return {
         status: res.status,
         url: currentUrl,
-        body: decodeBody(bytes, res.headers.get('content-type'), this.options.defaultCharset),
+        body: decodeBody(bytes, contentType, this.options.defaultCharset),
       };
     }
     throw new Error(`Redirecionamentos demais a partir de ${url}`);

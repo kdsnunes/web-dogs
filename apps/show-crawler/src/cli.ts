@@ -2,10 +2,14 @@ import { parseArgs } from 'node:util';
 import { loadConfig, loadEnvFile, type Config } from './config';
 import type { BreedJudgement, DogTarget, ShowEvent } from './core/model';
 import { collectResults, type Logger } from './core/pipeline';
+import type { Source } from './core/source';
 import { dryRun, type Sink } from './core/sink';
 import { TargetMatcher } from './core/targets';
 import { JsonSink } from './sinks/json';
 import { createSupabase, loadSupabaseTargets, SupabaseSink } from './sinks/supabase';
+import { collectCirculars } from './circulars/pipeline';
+import { createPortugueseOcr } from './circulars/ocr';
+import { MemoryCircularStore, SupabaseCircularStore } from './circulars/store';
 import { createSource, sourceIds } from './sources';
 
 const HELP = `Uso: npm run crawl -- <comando> [opções]
@@ -13,6 +17,7 @@ const HELP = `Uso: npm run crawl -- <comando> [opções]
 Comandos
   events     Coleta o calendário de eventos de um ano.
   results    Coleta o calendário e os resultados dos cães do canil.
+  circulars  Lê as circulares em PDF e propõe títulos especiais para revisão.
 
 Opções
   --source <id>         Fonte (padrão: dogshow). Disponíveis: ${sourceIds.join(', ')}.
@@ -27,6 +32,10 @@ Opções de "results"
   --force               Recoleta eventos já coletados.
   --recheck-days <n>    Eventos dos últimos n dias são sempre recoletados (padrão: 30).
   --all-dogs            Mantém todos os cães das raças configuradas, não só os do canil.
+
+"circulars" lê, por padrão, as circulares dos eventos entre hoje menos --recheck-days e o fim
+do ano. Para o ano inteiro: --from aaaa-01-01. O mesmo arquivo (mesmo hash) não é reprocessado.
+A migração 0013_circulars.sql precisa estar aplicada no Supabase.
 `;
 
 const log: Logger = {
@@ -57,7 +66,7 @@ async function main(): Promise<number> {
     console.log(HELP);
     return values.help ? 0 : 1;
   }
-  if (command !== 'events' && command !== 'results') {
+  if (command !== 'events' && command !== 'results' && command !== 'circulars') {
     console.error(`Comando desconhecido: "${command}".\n\n${HELP}`);
     return 1;
   }
@@ -101,6 +110,10 @@ async function main(): Promise<number> {
   if (command === 'events') {
     if (values['dry-run']) printEvents(events);
     return 0;
+  }
+
+  if (command === 'circulars') {
+    return collectEventCirculars(events, source, config, values, log);
   }
 
   let matcher: TargetMatcher | null = null;
@@ -152,6 +165,78 @@ async function main(): Promise<number> {
     log.warn(`${f.event.date} ${f.event.name} (${f.event.sourceEventId}): ${f.error}`);
   }
   return summary.failed.length > 0 || summary.aborted ? 2 : 0;
+}
+
+async function collectEventCirculars(
+  events: ShowEvent[],
+  source: Source,
+  config: Config,
+  values: { event?: string; from?: string; to?: string; 'dry-run': boolean; 'recheck-days': string },
+  log: Logger,
+): Promise<number> {
+  const readable = source as Source & {
+    readCirculars?: (event: ShowEvent) => Promise<{ pageUrl: string; files: { url: string; bytes: Uint8Array }[] }>;
+  };
+  if (!readable.readCirculars) {
+    console.error(`A fonte ${source.label} não tem circulares neste coletor.`);
+    return 1;
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const recheckDays = Number(values['recheck-days']);
+  const start = shiftDays(today, -recheckDays);
+  const selected = events.filter((event) => {
+    if (values.event) return event.sourceEventId === values.event;
+    if (values.from || values.to) {
+      return (!values.from || event.date >= values.from) && (!values.to || event.date <= values.to);
+    }
+    return event.date >= start;
+  });
+  if (values.event && selected.length === 0) {
+    console.error(`Evento "${values.event}" não está no calendário.`);
+    return 1;
+  }
+  const published = selected.filter((event) => event.hasCircular).length;
+  log.info(
+    `${selected.length} evento(s) no recorte, ${published} com circular publicada.` +
+      (values['dry-run'] ? ' Simulação: nada será gravado.' : ''),
+  );
+
+  const store = values['dry-run']
+    ? new MemoryCircularStore()
+    : new SupabaseCircularStore(requireDb(config));
+  if (!values['dry-run']) await store.setCircularFlags(events);
+
+  const ocr = await createPortugueseOcr();
+  try {
+    const summary = await collectCirculars({
+      events: selected,
+      read: (event) => readable.readCirculars!(event),
+      store,
+      ocr,
+      log,
+    });
+    log.info(
+      `\nResumo: ${summary.read} circular(es) lida(s), ${summary.unchanged} sem alteração, ` +
+        `${summary.failed.length} com falha · ${summary.offerings} trecho(s) para revisão.`,
+    );
+    return summary.failed.length > 0 ? 2 : 0;
+  } finally {
+    await ocr.close();
+  }
+}
+
+function shiftDays(iso: string, days: number): string {
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function requireDb(config: Config) {
+  if (!config.supabaseUrl || !config.supabaseServiceRoleKey) {
+    throw new Error('Defina SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY no .env para gravar as circulares.');
+  }
+  return createSupabase(config.supabaseUrl, config.supabaseServiceRoleKey);
 }
 
 function createSink(config: Config, choice: string | undefined): Sink {

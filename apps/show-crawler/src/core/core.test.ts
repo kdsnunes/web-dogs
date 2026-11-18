@@ -16,6 +16,7 @@ const event = (id: string, date: string, hasResults = true): ShowEvent => ({
   state: null,
   country: 'BR',
   hasResults,
+  hasCircular: false,
   registrationOpen: false,
 });
 

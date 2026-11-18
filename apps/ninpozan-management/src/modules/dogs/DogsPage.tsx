@@ -99,6 +99,11 @@ export function DogsPage() {
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-ink">{dog.name}</span>
+                      {dog.bred_by_kennel && (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">
+                          Criação
+                        </span>
+                      )}
                       {dog.in_campaign && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-gold/10 px-2 py-0.5 text-xs font-medium text-gold">
                           <Trophy size={11} /> Campanha

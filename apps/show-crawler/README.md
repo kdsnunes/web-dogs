@@ -17,6 +17,7 @@ cp .env.example .env        # preencha conforme abaixo
 npm run crawl -- events --year 2026             # só o calendário
 npm run crawl -- results --year 2026            # calendário + resultados dos cães do canil
 npm run crawl -- results --year 2026 --dry-run  # mostra o que coletaria, sem gravar
+npm run crawl -- circulars --event 0512611A     # lê a circular de um evento (PDF + revisão)
 npm run crawl -- --help                         # todas as opções
 ```
 
