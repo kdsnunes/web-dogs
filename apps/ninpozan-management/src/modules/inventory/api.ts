@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { sortMovementsNewestFirst } from './order';
 import type { InventoryItem, InventoryMovement } from './types';
 import type { ItemFormValues, MovementFormValues } from './schema';
 
@@ -61,7 +62,7 @@ export async function listMovements(): Promise<InventoryMovement[]> {
     .order('movement_date', { ascending: false })
     .order('created_at', { ascending: false });
   if (error) throw error;
-  return (data ?? []) as InventoryMovement[];
+  return sortMovementsNewestFirst((data ?? []) as InventoryMovement[]);
 }
 
 export async function createMovement(

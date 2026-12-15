@@ -197,48 +197,37 @@ export function InventoryPage() {
           <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-ink-muted">
             Movimentações
           </h2>
-          <div className="overflow-x-auto rounded-2xl border border-black/5 bg-paper-card">
-            <table className="w-full min-w-[640px] text-sm">
-              <tbody>
-                {(movements ?? []).map((movement) => (
-                  <tr key={movement.id} className="border-b border-black/5 last:border-0">
-                    <td className="px-4 py-3 text-ink-soft">{formatDateBR(movement.movement_date)}</td>
-                    <td className="px-4 py-3 font-medium text-ink">
-                      {movement.inventory_items?.name ?? '—'}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={
-                          movement.kind === 'entrada' ? 'text-brand' : 'text-red-600'
-                        }
-                      >
-                        {movement.kind === 'entrada' ? '+' : '−'}
-                        {numberFmt.format(Number(movement.quantity))}{' '}
-                        {movement.inventory_items?.unit ?? ''}
-                      </span>
-                      <span className="ml-2 text-xs text-ink-muted">
-                        {movementKindLabels[movement.kind]}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-ink-muted">{movement.note ?? ''}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteMovement(movement)}
-                          disabled={removeMovement.isPending}
-                          className="rounded-lg p-2 text-red-600 transition hover:bg-red-50 disabled:opacity-60"
-                          title="Excluir movimentação"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="divide-y divide-black/5 overflow-hidden rounded-2xl border border-black/5 bg-paper-card">
+            {(movements ?? []).map((movement) => (
+              <li key={movement.id} className="flex items-center gap-3 px-4 py-3 text-sm">
+                <span className="w-24 shrink-0 text-ink-soft">{formatDateBR(movement.movement_date)}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium text-ink">
+                    {movement.inventory_items?.name ?? '—'}
+                  </span>
+                  {movement.note && (
+                    <span className="block truncate text-xs text-ink-muted">{movement.note}</span>
+                  )}
+                </span>
+                <span
+                  className={`shrink-0 ${movement.kind === 'entrada' ? 'text-brand' : 'text-red-600'}`}
+                >
+                  {movement.kind === 'entrada' ? '+' : '−'}
+                  {numberFmt.format(Number(movement.quantity))} {movement.inventory_items?.unit ?? ''}
+                  <span className="ml-2 text-xs text-ink-muted">{movementKindLabels[movement.kind]}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleDeleteMovement(movement)}
+                  disabled={removeMovement.isPending}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50 disabled:opacity-60"
+                >
+                  <Trash2 size={14} />
+                  Excluir
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 
