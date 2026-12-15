@@ -167,7 +167,7 @@ type Rule =
   /** Filiação dos árbitros (não brasileiros ou países diferentes): a fonte não informa. */
   | { type: 'judgeOrigin'; mode: 'foreign' | 'countries'; min: number };
 
-type Stage = 'inicial' | 'filhote' | 'jovem' | 'adulto' | 'veterano';
+export type Stage = 'inicial' | 'filhote' | 'jovem' | 'adulto' | 'veterano';
 
 interface RouteDef {
   id: string;

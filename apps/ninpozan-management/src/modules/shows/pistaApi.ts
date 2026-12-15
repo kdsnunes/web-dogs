@@ -159,12 +159,12 @@ async function fetchByIds<T>(table: 'crawl_judgements' | 'crawl_results', column
  * Todos os cães da raça em um ano. Os títulos do canil não usam esta lista:
  * eles continuam em `listPistaResults`, restrita ao cadastro.
  */
-export async function listBreedResults(year: number): Promise<PistaResult[]> {
-  const { data: events, error } = await supabase
-    .from('crawl_events')
-    .select('id')
-    .gte('event_date', `${year}-01-01`)
-    .lt('event_date', `${year + 1}-01-01`);
+export async function listBreedResults(year: number | null): Promise<PistaResult[]> {
+  let eventsQuery = supabase.from('crawl_events').select('id');
+  if (year != null) {
+    eventsQuery = eventsQuery.gte('event_date', `${year}-01-01`).lt('event_date', `${year + 1}-01-01`);
+  }
+  const { data: events, error } = await eventsQuery;
   if (error) throw error;
   const eventIds = ((events ?? []) as { id: string }[]).map((event) => event.id);
   if (eventIds.length === 0) return [];
@@ -181,7 +181,7 @@ export async function listBreedProfiles(): Promise<BreedProfile[]> {
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error } = await supabase
       .from('crawl_dogs')
-      .select('registration_number, name, owner_name, breeder, handler_name')
+      .select('registration_number, name, owner_name, breeder, handler_name, birth_date, sex')
       .order('registration_number')
       .range(from, from + PAGE_SIZE - 1);
     if (error) {
@@ -194,6 +194,8 @@ export async function listBreedProfiles(): Promise<BreedProfile[]> {
       owner_name: string | null;
       breeder: string | null;
       handler_name: string | null;
+      birth_date: string | null;
+      sex: string | null;
     }[];
     rows.push(
       ...page.map((row) => ({
@@ -202,6 +204,8 @@ export async function listBreedProfiles(): Promise<BreedProfile[]> {
         ownerName: row.owner_name,
         breeder: row.breeder,
         handlerName: row.handler_name,
+        birthDate: row.birth_date,
+        sex: row.sex,
       })),
     );
     if (page.length < PAGE_SIZE) return rows;

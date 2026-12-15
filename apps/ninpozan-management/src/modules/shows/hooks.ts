@@ -58,8 +58,11 @@ export function usePistaResults(dogs: DogIdentity[] | undefined) {
 }
 
 /** Todos os Shibas de um ano, para o monitor da raça. */
-export function useBreedResults(year: number) {
-  return useQuery({ queryKey: ['breed-results', year], queryFn: () => listBreedResults(year) });
+export function useBreedResults(year: number | 'all') {
+  return useQuery({
+    queryKey: ['breed-results', year],
+    queryFn: () => listBreedResults(year === 'all' ? null : year),
+  });
 }
 
 /** Proprietário e criador dos cães vistos em pista. */

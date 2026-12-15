@@ -1,32 +1,57 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { useDogs } from '@/modules/dogs/hooks';
 import { formatDateBR } from '@/lib/date';
-import { summarizeBreed, type BreedScope } from './breed';
+import {
+  classLabel,
+  formatDogAge,
+  openClassLabels,
+  summarizeBreed,
+  type BreedDog,
+  type BreedScope,
+} from './breed';
 import { useBreedProfiles, useBreedResults } from './hooks';
 
 const currentYear = new Date().getFullYear();
 const yearOptions = [currentYear - 1, currentYear, currentYear + 1];
 
 const scopes: { id: BreedScope; label: string }[] = [
-  { id: 'todos', label: 'Todos' },
-  { id: 'nossos', label: 'Nossos' },
   { id: 'rivais', label: 'Rivais' },
+  { id: 'nossos', label: 'Nossos' },
+  { id: 'todos', label: 'Todos' },
 ];
+
+type YearFilter = number | 'all';
+
+function todayInSaoPaulo(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+}
+
+function formatSex(sex: string | null): string | null {
+  if (!sex) return null;
+  const key = sex
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  if (key === 'm' || key === 'macho') return 'Macho';
+  if (key === 'f' || key === 'femea') return 'Fêmea';
+  return sex;
+}
 
 export function BreedTab() {
   const { data: kennel, isLoading: loadingDogs } = useDogs();
   const { data: profiles, isLoading: loadingProfiles } = useBreedProfiles();
-  const [year, setYear] = useState(currentYear);
+  const [year, setYear] = useState<YearFilter>(currentYear);
   const [scope, setScope] = useState<BreedScope>('rivais');
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const { data: results, isLoading, error } = useBreedResults(year);
+  const today = todayInSaoPaulo();
 
   const summary = useMemo(
     () => summarizeBreed(results ?? [], kennel ?? [], profiles ?? [], scope, query),
     [results, kennel, profiles, scope, query],
   );
-  const open = summary.dogs.find((dog) => dog.key === selected) ?? null;
+  const repeatedJudge = summary.dogs.some((dog) => dog.certs.some((cert) => cert.obtained > cert.valid));
 
   if (loadingDogs || loadingProfiles || isLoading) {
     return <p className="text-sm text-ink-muted">Carregando…</p>;
@@ -39,57 +64,63 @@ export function BreedTab() {
     );
   }
 
+  const period = year === 'all' ? 'todos os anos coletados' : String(year);
+
   return (
     <div>
-      <p className="mb-4 text-sm text-ink-soft">
-        Shibas que entraram em pista em {year}. CC reúne CAC, CCJ, CCF, CCI e CCV. MR é o melhor da
-        raça. Os títulos do canil continuam só com os cães do cadastro.
+      <p className="mb-4 max-w-3xl text-sm text-ink-soft">
+        Shibas em pista em {period}. CAC, CCJ, CCF, CCI e CCV contam cada um para o seu título, e só
+        uma vez por árbitro. CGC, reserva e os certificados pan-americano, latino e internacional não
+        entram nessa conta. MR é o melhor da raça.
       </p>
 
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <div className="flex gap-1 rounded-lg border border-black/10 bg-paper-card p-1">
-          {yearOptions.map((option) => (
-            <button
-              key={option}
-              type="button"
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <FilterGroup label="Ano">
+            {yearOptions.map((option) => (
+              <FilterButton
+                key={option}
+                active={option === year}
+                onClick={() => {
+                  setYear(option);
+                  setSelected(null);
+                }}
+              >
+                {option}
+              </FilterButton>
+            ))}
+            <FilterButton
+              active={year === 'all'}
               onClick={() => {
-                setYear(option);
+                setYear('all');
                 setSelected(null);
               }}
-              className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
-                option === year ? 'bg-brand text-white' : 'text-ink-soft hover:bg-paper-alt'
-              }`}
             >
-              {option}
-            </button>
-          ))}
+              Todos
+            </FilterButton>
+          </FilterGroup>
+          <FilterGroup label="Cães">
+            {scopes.map((item) => (
+              <FilterButton
+                key={item.id}
+                active={item.id === scope}
+                onClick={() => {
+                  setScope(item.id);
+                  setSelected(null);
+                }}
+              >
+                {item.label}
+              </FilterButton>
+            ))}
+          </FilterGroup>
         </div>
-        <div className="flex gap-1 rounded-lg border border-black/10 bg-paper-card p-1">
-          {scopes.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setScope(item.id);
-                setSelected(null);
-              }}
-              className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
-                item.id === scope ? 'bg-brand text-white' : 'text-ink-soft hover:bg-paper-alt'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <label className="block min-w-56 flex-1">
-          <span className="mb-1 block text-xs font-medium text-ink-soft">Cão, registro ou proprietário</span>
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Buscar"
-            className="w-full rounded-lg border border-black/10 bg-white px-3 py-2 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
-          />
-        </label>
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Cão, registro ou proprietário"
+          aria-label="Buscar por cão, registro ou proprietário"
+          className="w-full rounded-lg border border-black/10 bg-white px-3 py-1.5 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 sm:w-64"
+        />
       </div>
 
       <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -103,76 +134,196 @@ export function BreedTab() {
       </div>
 
       <p className="mb-2 text-xs text-ink-muted">
-        {summary.shown} cão(ões) · {(results ?? []).length} participação(ões) no ano
+        {summary.shown} cão(ões) · {(results ?? []).length} participação(ões) em {period}
       </p>
 
       {summary.dogs.length === 0 ? (
         <p className="text-sm text-ink-muted">Nenhum Shiba neste recorte.</p>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-black/5 bg-paper-card shadow-sm">
-          <table className="w-full min-w-[40rem] text-left text-sm">
+          <table className="w-full min-w-[52rem] text-left text-sm">
             <thead className="text-xs uppercase tracking-wide text-ink-muted">
               <tr className="border-b border-black/5">
                 <th className="px-4 py-3 font-semibold">Cão</th>
                 <th className="px-4 py-3 font-semibold">Proprietário</th>
-                <th className="px-4 py-3 text-right font-semibold">Exposições</th>
-                <th className="px-4 py-3 text-right font-semibold">CC</th>
+                <th className="px-4 py-3 font-semibold">Idade</th>
+                <th className="px-4 py-3 font-semibold">Última classe</th>
+                <th className="px-4 py-3 text-right font-semibold">Exp.</th>
+                <th className="px-4 py-3 text-right font-semibold">Certificados</th>
                 <th className="px-4 py-3 text-right font-semibold">MR</th>
               </tr>
             </thead>
             <tbody>
-              {summary.dogs.map((dog) => (
-                <tr
-                  key={dog.key}
-                  onClick={() => setSelected((current) => (current === dog.key ? null : dog.key))}
-                  className={`cursor-pointer border-b border-black/5 last:border-0 ${
-                    selected === dog.key ? 'bg-brand/5' : 'hover:bg-paper-alt'
-                  }`}
-                >
-                  <td className="px-4 py-3">
-                    <span className="font-medium text-ink">{dog.name}</span>
-                    {dog.ours && (
-                      <span className="ml-2 rounded-md bg-brand/10 px-1.5 py-0.5 text-xs font-medium text-brand">
-                        nosso
-                      </span>
+              {summary.dogs.map((dog) => {
+                const open = selected === dog.key;
+                return (
+                  <Fragment key={dog.key}>
+                    <tr
+                      onClick={() => setSelected((current) => (current === dog.key ? null : dog.key))}
+                      className={`cursor-pointer border-b border-black/5 ${open ? 'bg-brand/5' : 'hover:bg-paper-alt'}`}
+                      aria-expanded={open}
+                    >
+                      <td className="px-4 py-3">
+                        <span className="font-medium text-ink">{dog.name}</span>
+                        {dog.ours && (
+                          <span className="ml-2 rounded-md bg-brand/10 px-1.5 py-0.5 text-xs font-medium text-brand">
+                            nosso
+                          </span>
+                        )}
+                        {dog.registration && <p className="text-xs text-ink-muted">{dog.registration}</p>}
+                      </td>
+                      <td className="px-4 py-3 text-ink-soft">{dog.ownerName ?? '—'}</td>
+                      <td className="px-4 py-3 text-ink-soft">
+                        {dog.birthDate ? formatDogAge(dog.birthDate, today) : '—'}
+                      </td>
+                      <td className="px-4 py-3 text-ink-soft">
+                        <span className="text-ink">{classLabel(dog.lastClass)}</span>
+                        {dog.lastClassDate && (
+                          <p className="text-xs text-ink-muted">{formatDateBR(dog.lastClassDate)}</p>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums text-ink">{dog.appearances}</td>
+                      <td className="px-4 py-3">
+                        <CertPills dog={dog} />
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums font-medium text-ink">{dog.mr}</td>
+                    </tr>
+                    {open && (
+                      <tr className="border-b border-black/5 bg-paper-alt/60">
+                        <td colSpan={7} className="px-4 py-4">
+                          <DogDetail dog={dog} today={today} />
+                        </td>
+                      </tr>
                     )}
-                    {dog.registration && <p className="text-xs text-ink-muted">{dog.registration}</p>}
-                  </td>
-                  <td className="px-4 py-3 text-ink-soft">{dog.ownerName ?? '—'}</td>
-                  <td className="px-4 py-3 text-right tabular-nums text-ink">{dog.appearances}</td>
-                  <td className="px-4 py-3 text-right tabular-nums text-ink">{dog.cc}</td>
-                  <td className="px-4 py-3 text-right tabular-nums font-medium text-ink">{dog.mr}</td>
-                </tr>
-              ))}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
       )}
 
-      {open && (
-        <div className="mt-4 rounded-2xl border border-black/5 bg-paper-card p-4 shadow-sm">
-          <h2 className="text-sm font-semibold text-ink">{open.name}</h2>
-          <p className="mt-1 text-xs text-ink-muted">
-            {[open.registration, open.ownerName && `proprietário: ${open.ownerName}`, open.breeder && `criador: ${open.breeder}`]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
-          <ul className="mt-3 space-y-2">
-            {open.results.map((row) => (
-              <li key={row.id} className="text-sm text-ink-soft">
-                <span className="font-medium text-ink">{formatDateBR(row.date)}</span>
-                {' · '}
-                {row.showName}
-                {' · '}
-                {row.classCode ?? '—'}
-                {row.placement && row.placement !== '---' ? ` ${row.placement}` : ''}
-                {row.awards.length > 0 ? ` · ${row.awards.map((award) => award.code).join(' ')}` : ''}
-                {row.breedAwards.length > 0 ? ` · ${row.breedAwards.join(' ')}` : ''}
-              </li>
-            ))}
-          </ul>
-        </div>
+      {repeatedJudge && (
+        <p className="mt-2 text-xs text-ink-muted">
+          Quando o mesmo árbitro assina dois certificados do mesmo tipo, só um conta para o título. O
+          detalhe do cão mostra os obtidos e os que contam.
+        </p>
       )}
+    </div>
+  );
+}
+
+function FilterGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className="text-xs font-medium text-ink-muted">{label}</span>
+      <div className="flex gap-0.5 rounded-lg border border-black/10 bg-paper-card p-0.5">{children}</div>
+    </div>
+  );
+}
+
+function FilterButton({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-md px-2.5 py-1 text-sm font-medium transition ${
+        active ? 'bg-brand text-white' : 'text-ink-soft hover:bg-paper-alt'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function CertPills({ dog }: { dog: BreedDog }) {
+  const visible = dog.certs.filter((cert) => cert.valid > 0 || cert.obtained > 0);
+  if (visible.length === 0) return <p className="text-right text-ink-muted">—</p>;
+  return (
+    <div className="flex flex-wrap justify-end gap-1">
+      {visible.map((cert) => (
+        <span
+          key={cert.code}
+          className="rounded-md bg-paper-alt px-1.5 py-0.5 text-xs tabular-nums text-ink"
+          title={
+            cert.obtained > cert.valid
+              ? `${cert.obtained} obtidos, ${cert.valid} com árbitros diferentes`
+              : `${cert.valid} com árbitros diferentes`
+          }
+        >
+          {cert.code} {cert.valid}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function DogDetail({ dog, today }: { dog: BreedDog; today: string }) {
+  const sex = formatSex(dog.sex);
+  const open = openClassLabels(dog.birthDate, today);
+  const facts = [
+    dog.registration,
+    sex,
+    dog.birthDate && `nascido em ${formatDateBR(dog.birthDate)}`,
+    dog.ownerName && `proprietário: ${dog.ownerName}`,
+    dog.breeder && `criador: ${dog.breeder}`,
+    dog.handlerName && `responsável: ${dog.handlerName}`,
+  ].filter(Boolean);
+
+  return (
+    <div>
+      <p className="text-xs text-ink-muted">{facts.join(' · ')}</p>
+      <p className="mt-2 text-sm text-ink-soft">
+        Última classe disputada:{' '}
+        <span className="font-medium text-ink">
+          {classLabel(dog.lastClass)}
+          {dog.lastClass && classLabel(dog.lastClass) !== dog.lastClass ? ` (${dog.lastClass})` : ''}
+        </span>
+        {dog.lastClassDate ? ` em ${formatDateBR(dog.lastClassDate)}` : ''}.
+        {dog.birthDate && (
+          <>
+            {' '}
+            Pela idade, hoje{' '}
+            {open.length > 0 ? `pode disputar ${open.join(' ou ')}` : 'ainda está antes da classe Inicial'}.
+          </>
+        )}
+      </p>
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        {dog.certs
+          .filter((cert) => cert.obtained > 0)
+          .map((cert) => (
+            <p key={cert.code} className="rounded-lg bg-white px-3 py-2 text-xs text-ink-soft">
+              <span className="font-semibold text-ink">{cert.code}</span> {cert.valid}{' '}
+              {cert.valid === 1 ? 'conta' : 'contam'}
+              {cert.obtained > cert.valid ? ` (${cert.obtained} obtidos, um por árbitro)` : ''}
+            </p>
+          ))}
+      </div>
+
+      <ul className="mt-3 space-y-1.5">
+        {[...dog.results].reverse().map((row) => (
+          <li key={row.id} className="text-sm text-ink-soft">
+            <span className="font-medium text-ink">{formatDateBR(row.date)}</span>
+            {' · '}
+            {row.showName}
+            {' · '}
+            {classLabel(row.classCode)}
+            {row.placement && row.placement !== '---' ? ` ${row.placement}` : ''}
+            {row.judge ? ` · ${row.judge}` : ''}
+            {row.awards.length > 0 ? ` · ${row.awards.map((award) => award.code).join(' ')}` : ''}
+            {row.breedAwards.length > 0 ? ` · ${row.breedAwards.join(' ')}` : ''}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
