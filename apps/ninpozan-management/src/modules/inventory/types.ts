@@ -23,6 +23,8 @@ export interface InventoryMovement {
   quantity: number;
   movement_date: string;
   note: string | null;
+  /** Preenchido quando a saída nasceu de um registro de saúde. */
+  health_event_id?: string | null;
   created_at: string;
   inventory_items?: { name: string; unit: string } | null;
 }

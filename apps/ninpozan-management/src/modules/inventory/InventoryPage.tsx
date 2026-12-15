@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Plus, Pencil, Trash2, ArrowLeftRight, Boxes, AlertTriangle } from 'lucide-react';
-import { useItems, useMovements, useDeleteItem } from './hooks';
+import { useItems, useMovements, useDeleteItem, useDeleteMovement } from './hooks';
 import { computeBalances } from './balance';
 import { useOrganization } from '@/modules/organization/useOrganization';
 import { ItemFormDialog } from './ItemFormDialog';
 import { MovementFormDialog } from './MovementFormDialog';
-import { movementKindLabels, type InventoryItem } from './types';
+import { movementKindLabels, type InventoryItem, type InventoryMovement } from './types';
 import { Button } from '@/components/ui';
 import { formatDateBR } from '@/lib/date';
 
@@ -16,6 +16,7 @@ export function InventoryPage() {
   const { data: items, isLoading, isError } = useItems();
   const { data: movements } = useMovements();
   const deleteItem = useDeleteItem();
+  const removeMovement = useDeleteMovement();
 
   const [itemDialog, setItemDialog] = useState(false);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
@@ -53,7 +54,19 @@ export function InventoryPage() {
     }
   }
 
-  const recentMovements = (movements ?? []).slice(0, 15);
+  async function handleDeleteMovement(movement: InventoryMovement) {
+    const name = movement.inventory_items?.name ?? 'este item';
+    const linked = movement.health_event_id
+      ? ' O registro de saúde que gerou esta saída continua. Se ele for editado depois, a saída é criada de novo.'
+      : '';
+    if (
+      window.confirm(
+        `Excluir esta movimentação de "${name}"? O saldo passa a ser calculado sem ela.${linked}`,
+      )
+    ) {
+      await removeMovement.mutateAsync(movement.id);
+    }
+  }
 
   return (
     <div>
@@ -179,15 +192,15 @@ export function InventoryPage() {
         </div>
       )}
 
-      {recentMovements.length > 0 && (
+      {(movements ?? []).length > 0 && (
         <section className="mt-8">
           <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-ink-muted">
-            Movimentações recentes
+            Movimentações
           </h2>
           <div className="overflow-x-auto rounded-2xl border border-black/5 bg-paper-card">
             <table className="w-full min-w-[640px] text-sm">
               <tbody>
-                {recentMovements.map((movement) => (
+                {(movements ?? []).map((movement) => (
                   <tr key={movement.id} className="border-b border-black/5 last:border-0">
                     <td className="px-4 py-3 text-ink-soft">{formatDateBR(movement.movement_date)}</td>
                     <td className="px-4 py-3 font-medium text-ink">
@@ -208,6 +221,19 @@ export function InventoryPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-ink-muted">{movement.note ?? ''}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteMovement(movement)}
+                          disabled={removeMovement.isPending}
+                          className="rounded-lg p-2 text-red-600 transition hover:bg-red-50 disabled:opacity-60"
+                          title="Excluir movimentação"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
