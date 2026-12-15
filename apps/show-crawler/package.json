@@ -5,12 +5,13 @@
   "type": "module",
   "description": "Coletor de calendários e resultados de exposições caninas, com uma fonte por adaptador (projeto isolado do monorepo web-dogs).",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "crawl": "node --disable-warning=DEP0040 --import tsx src/cli.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "probe": "node --disable-warning=DEP0040 --import tsx src/probe.ts"
   },
   "dependencies": {
     "@napi-rs/canvas": "0.1.80",

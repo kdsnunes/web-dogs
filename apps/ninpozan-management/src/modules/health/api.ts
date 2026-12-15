@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import { isStockCategory } from '@/modules/taxonomy';
+import { consumesStock, hidesNextDue } from '@/modules/taxonomy';
 import type { HealthEvent } from './types';
 import type { HealthEventFormValues } from './schema';
 
@@ -10,7 +10,7 @@ function toPayload(values: HealthEventFormValues) {
     const t = v?.trim();
     return t ? t : null;
   };
-  const stock = isStockCategory(values.category);
+  const stock = consumesStock(values.category, values.subcategory);
   return {
     dog_id: values.dog_id,
     category: values.category,
@@ -19,7 +19,9 @@ function toPayload(values: HealthEventFormValues) {
     quantity: stock ? (values.quantity ?? null) : null,
     event_date: values.event_date,
     description: nullable(values.description),
-    next_due_date: nullable(values.next_due_date),
+    next_due_date: hidesNextDue(values.category, values.subcategory)
+      ? null
+      : nullable(values.next_due_date),
   };
 }
 

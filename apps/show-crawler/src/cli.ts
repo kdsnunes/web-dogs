@@ -8,6 +8,7 @@ import { TargetMatcher } from './core/targets';
 import { JsonSink } from './sinks/json';
 import { createSupabase, loadSupabaseTargets, SupabaseSink } from './sinks/supabase';
 import { collectCirculars } from './circulars/pipeline';
+import { runArchiveImport } from './archive/run';
 import { createPortugueseOcr } from './circulars/ocr';
 import { MemoryCircularStore, SupabaseCircularStore } from './circulars/store';
 import { createSource, sourceIds } from './sources';
@@ -18,6 +19,7 @@ Comandos
   events     Coleta o calendário de eventos de um ano.
   results    Coleta o calendário e os resultados dos cães do canil.
   circulars  Lê as circulares em PDF e propõe títulos especiais para revisão.
+  import     Grava o JSON da pasta crawler/data (todos os cães da raça).
 
 Opções
   --source <id>         Fonte (padrão: dogshow). Disponíveis: ${sourceIds.join(', ')}.
@@ -36,6 +38,13 @@ Opções de "results"
 "circulars" lê, por padrão, as circulares dos eventos entre hoje menos --recheck-days e o fim
 do ano. Para o ano inteiro: --from aaaa-01-01. O mesmo arquivo (mesmo hash) não é reprocessado.
 A migração 0013_circulars.sql precisa estar aplicada no Supabase.
+
+"import" lê resultados_AAAA.json e caes.json. Arquivo sem mudança é pulado.
+  --dir <pasta>         Pasta dos JSON (padrão: o crawler/data do sistema de gestão).
+  --watch               Repete a leitura. Útil enquanto o robô ainda está gravando páginas.
+  --interval <segundos> Intervalo do --watch (padrão: 60, mínimo: 15).
+  --force               Relê mesmo que o arquivo não tenha mudado.
+A migração 0015_crawl_dogs.sql grava o cadastro da raça (proprietário e criador).
 `;
 
 const log: Logger = {
@@ -57,6 +66,9 @@ async function main(): Promise<number> {
       force: { type: 'boolean', default: false },
       'recheck-days': { type: 'string', default: '30' },
       'all-dogs': { type: 'boolean', default: false },
+      dir: { type: 'string' },
+      watch: { type: 'boolean', default: false },
+      interval: { type: 'string', default: '60' },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
@@ -66,13 +78,29 @@ async function main(): Promise<number> {
     console.log(HELP);
     return values.help ? 0 : 1;
   }
-  if (command !== 'events' && command !== 'results' && command !== 'circulars') {
+  if (command !== 'events' && command !== 'results' && command !== 'circulars' && command !== 'import') {
     console.error(`Comando desconhecido: "${command}".\n\n${HELP}`);
     return 1;
   }
 
   loadEnvFile();
   const config = loadConfig();
+  if (command === 'import') {
+    const intervalSeconds = Number(values.interval);
+    if (!Number.isFinite(intervalSeconds) || intervalSeconds <= 0) {
+      console.error(`Intervalo inválido: "${values.interval}".`);
+      return 1;
+    }
+    return runArchiveImport({
+      config,
+      dir: values.dir,
+      dryRun: values['dry-run'],
+      force: values.force,
+      watch: values.watch,
+      intervalMs: intervalSeconds * 1000,
+      log,
+    });
+  }
   const today = new Date().toISOString().slice(0, 10);
   const year = Number(values.year ?? today.slice(0, 4));
   if (!Number.isInteger(year) || year < 2000 || year > 2100) {

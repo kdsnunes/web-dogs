@@ -1,5 +1,6 @@
 // Cliente HTTP "educado": uma requisição por vez por fonte, com intervalo mínimo entre elas,
 // novas tentativas em falhas transitórias, cookies de sessão e decodificação do charset.
+import { detectChallenge } from './challenge';
 
 export interface ThrottleOptions {
   /** Intervalo mínimo entre o início de duas requisições, em milissegundos. */
@@ -45,6 +46,7 @@ export interface HttpResponse {
   /** URL final, depois dos redirecionamentos. */
   url: string;
   body: string;
+  headers: Headers;
 }
 
 export interface HttpBinaryResponse {
@@ -52,6 +54,7 @@ export interface HttpBinaryResponse {
   url: string;
   bytes: Uint8Array;
   contentType: string | null;
+  headers: Headers;
 }
 
 const MAX_REDIRECTS = 5;
@@ -107,6 +110,13 @@ export class HttpSession {
         const response = await this.options.throttle.run(() =>
           this.follow(method, url, body, referer, as),
         );
+        if ('body' in response) {
+          const verdict = detectChallenge(response);
+          if (verdict.blocked) throw new ChallengeError(url, verdict.reason ?? 'verificação detectada');
+        } else if (response.status === 403 || response.status === 503) {
+          const verdict = detectChallenge({ ...response, body: '' });
+          if (verdict.blocked) throw new ChallengeError(url, verdict.reason ?? 'verificação detectada');
+        }
         if (response.status >= 500 || response.status === 429) {
           lastError = new Error(`HTTP ${response.status} em ${url}`);
           continue;
@@ -114,7 +124,7 @@ export class HttpSession {
         if (response.status >= 400) throw new HttpStatusError(response.status, url);
         return response;
       } catch (error) {
-        if (error instanceof HttpStatusError) throw error;
+        if (error instanceof HttpStatusError || error instanceof ChallengeError) throw error;
         lastError = error;
       }
     }
@@ -168,11 +178,12 @@ export class HttpSession {
 
       const bytes = new Uint8Array(await res.arrayBuffer());
       const contentType = res.headers.get('content-type');
-      if (as === 'bytes') return { status: res.status, url: currentUrl, bytes, contentType };
+      if (as === 'bytes') return { status: res.status, url: currentUrl, bytes, contentType, headers: res.headers };
       return {
         status: res.status,
         url: currentUrl,
         body: decodeBody(bytes, contentType, this.options.defaultCharset),
+        headers: res.headers,
       };
     }
     throw new Error(`Redirecionamentos demais a partir de ${url}`);
@@ -194,6 +205,17 @@ export class HttpStatusError extends Error {
   ) {
     super(`HTTP ${status} em ${url}`);
     this.name = 'HttpStatusError';
+  }
+}
+
+/** A fonte respondeu com uma página de verificação (Cloudflare). Repetir só pioraria. */
+export class ChallengeError extends Error {
+  constructor(
+    readonly url: string,
+    readonly reason: string,
+  ) {
+    super(`Verificação anti-bot em ${url}: ${reason}`);
+    this.name = 'ChallengeError';
   }
 }
 

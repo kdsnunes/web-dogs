@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeBody, HttpSession, Throttle } from './http';
+import { ChallengeError, decodeBody, HttpSession, Throttle } from './http';
 import type { BreedJudgement, DogResult, ShowEvent } from './model';
 import { collectResults, selectEventsToCollect } from './pipeline';
 import type { Sink } from './sink';
@@ -221,11 +221,30 @@ describe('http', () => {
     });
     const res = await session.postForm('https://exemplo.test/dir/ativa', { a: '1' });
 
-    expect(res).toEqual({ status: 200, url: 'https://exemplo.test/dir/pagina?x=1', body: 'ok' });
+    expect(res).toMatchObject({ status: 200, url: 'https://exemplo.test/dir/pagina?x=1', body: 'ok' });
     expect(seen).toEqual([
       { url: 'https://exemplo.test/dir/ativa', method: 'POST', cookie: null },
       { url: 'https://exemplo.test/dir/pagina?x=1', method: 'GET', cookie: 'SESSAO=abc' },
     ]);
+  });
+
+  it('para sem repetir quando a fonte responde com a verificação do Cloudflare', async () => {
+    let calls = 0;
+    const fetchFn = (async () => {
+      calls++;
+      return new Response('<html><head><title>Just a moment...</title></head></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html', server: 'cloudflare' },
+      });
+    }) as typeof fetch;
+    const session = new HttpSession({
+      userAgent: 'teste',
+      throttle: new Throttle({ minIntervalMs: 0 }),
+      fetchFn,
+    });
+
+    await expect(session.get('https://exemplo.test/')).rejects.toBeInstanceOf(ChallengeError);
+    expect(calls).toBe(1);
   });
 
   it('espaça as requisições pelo intervalo mínimo', async () => {

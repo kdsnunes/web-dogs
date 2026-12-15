@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isStockCategory } from '@/modules/taxonomy';
+import { consumesStock, hidesNextDue } from '@/modules/taxonomy';
 
 const optionalPositiveNumber = z.preprocess(
   (v) => (v === '' || v === null || v === undefined ? undefined : v),
@@ -18,7 +18,14 @@ export const healthEventFormSchema = z
     next_due_date: z.string().optional(),
   })
   .superRefine((values, ctx) => {
-    if (isStockCategory(values.category)) {
+    if (hidesNextDue(values.category, values.subcategory) && values.next_due_date?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['next_due_date'],
+        message: 'Ração não tem próximo vencimento',
+      });
+    }
+    if (consumesStock(values.category, values.subcategory)) {
       if (!values.item_id) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['item_id'], message: 'Selecione o item' });
       }

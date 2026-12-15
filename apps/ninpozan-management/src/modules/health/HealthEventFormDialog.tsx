@@ -6,7 +6,12 @@ import { useCreateHealthEvent, useUpdateHealthEvent } from './hooks';
 import type { HealthEvent } from './types';
 import { Button, LabeledInput, LabeledSelect, LabeledTextarea, Modal } from '@/components/ui';
 import { todayISO, computeNextDue } from '@/lib/date';
-import { healthCategories, isStockCategory, subcategoriesFor } from '@/modules/taxonomy';
+import {
+  consumesStock,
+  healthCategories,
+  healthSubcategoriesFor,
+  hidesNextDue,
+} from '@/modules/taxonomy';
 import type { Dog } from '@/modules/dogs/types';
 import type { InventoryItem } from '@/modules/inventory/types';
 
@@ -19,7 +24,10 @@ function toDefaults(event: HealthEvent | null, preferredDogId?: string): HealthE
     quantity: event?.quantity ?? undefined,
     event_date: event?.event_date ?? todayISO(),
     description: event?.description ?? '',
-    next_due_date: event?.next_due_date ?? '',
+    next_due_date:
+      event && hidesNextDue(event.category ?? '', event.subcategory ?? '')
+        ? ''
+        : (event?.next_due_date ?? ''),
   };
 }
 
@@ -62,8 +70,9 @@ export function HealthEventFormDialog({
   const subcategory = watch('subcategory');
   const itemId = watch('item_id');
 
-  const stock = category ? isStockCategory(category) : false;
-  const subcategories = category ? subcategoriesFor(category) : [];
+  const stock = category && subcategory ? consumesStock(category, subcategory) : false;
+  const feeding = category && subcategory ? hidesNextDue(category, subcategory) : false;
+  const subcategories = category ? healthSubcategoriesFor(category) : [];
   const filteredItems = items.filter(
     (i) => i.category === category && i.subcategory === subcategory,
   );
@@ -83,8 +92,9 @@ export function HealthEventFormDialog({
     setValue('item_id', '');
   }
 
-  function handleSubcategoryChange() {
+  function handleSubcategoryChange(e: React.ChangeEvent<HTMLSelectElement>) {
     setValue('item_id', '');
+    if (hidesNextDue(getValues('category'), e.target.value)) setValue('next_due_date', '');
   }
 
   function handleItemChange(e: React.ChangeEvent<HTMLSelectElement>) {
@@ -167,7 +177,7 @@ export function HealthEventFormDialog({
                   ))}
                 </LabeledSelect>
                 <LabeledInput
-                  label={`Quantidade usada${selectedItem ? ` (${selectedItem.unit})` : ''}`}
+                  label={`${feeding ? 'Quantidade que comeu' : 'Quantidade usada'}${selectedItem ? ` (${selectedItem.unit})` : ''}`}
                   type="number"
                   step="any"
                   min="0"
@@ -177,24 +187,34 @@ export function HealthEventFormDialog({
               </div>
             )}
             <p className="-mt-1 text-xs text-ink-muted">
-              Ao salvar, é gerada automaticamente uma <strong>saída</strong> desse item no estoque.
+              {feeding
+                ? 'A quantidade é o que este cão comeu e sai do estoque da ração.'
+                : 'Ao salvar, é gerada automaticamente uma saída desse item no estoque.'}
             </p>
           </>
         )}
 
-        <div className="grid grid-cols-2 gap-4">
+        {category === 'Grooming' && subcategory === 'Banho' && (
+          <p className="-mt-1 text-xs text-ink-muted">
+            A data deste registro é o último banho. Shampoo e condicionador ficam só no estoque.
+          </p>
+        )}
+
+        <div className={feeding ? '' : 'grid grid-cols-2 gap-4'}>
           <LabeledInput
-            label="Data"
+            label={category === 'Grooming' ? 'Data do banho' : 'Data'}
             type="date"
             error={errors.event_date?.message}
             {...register('event_date', { onChange: handleDateChange })}
           />
-          <LabeledInput
-            label="Próximo vencimento"
-            type="date"
-            error={errors.next_due_date?.message}
-            {...register('next_due_date')}
-          />
+          {!feeding && (
+            <LabeledInput
+              label="Próximo vencimento"
+              type="date"
+              error={errors.next_due_date?.message}
+              {...register('next_due_date')}
+            />
+          )}
         </div>
 
         <LabeledTextarea

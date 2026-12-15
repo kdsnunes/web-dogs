@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import type { BreedProfile } from './breed';
 import type { DogIdentity, PistaAward, PistaEvent, PistaResult } from './pista';
 
 const PAGE_SIZE = 1000;
@@ -132,4 +133,77 @@ export async function listPistaResults(dogs: DogIdentity[]): Promise<PistaResult
   const rows = new Map<string, ResultRow>();
   for (const row of [...byRegistration, ...byName]) rows.set(row.id, row);
   return [...rows.values()].map(toResult);
+}
+
+async function fetchByIds<T>(table: 'crawl_judgements' | 'crawl_results', column: string, ids: string[], columns: string) {
+  const rows: T[] = [];
+  for (let index = 0; index < ids.length; index += 150) {
+    const slice = ids.slice(index, index + 150);
+    for (let from = 0; ; from += PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from(table)
+        .select(columns)
+        .in(column, slice)
+        .order('id')
+        .range(from, from + PAGE_SIZE - 1);
+      if (error) throw error;
+      const page = (data ?? []) as T[];
+      rows.push(...page);
+      if (page.length < PAGE_SIZE) break;
+    }
+  }
+  return rows;
+}
+
+/**
+ * Todos os cães da raça em um ano. Os títulos do canil não usam esta lista:
+ * eles continuam em `listPistaResults`, restrita ao cadastro.
+ */
+export async function listBreedResults(year: number): Promise<PistaResult[]> {
+  const { data: events, error } = await supabase
+    .from('crawl_events')
+    .select('id')
+    .gte('event_date', `${year}-01-01`)
+    .lt('event_date', `${year + 1}-01-01`);
+  if (error) throw error;
+  const eventIds = ((events ?? []) as { id: string }[]).map((event) => event.id);
+  if (eventIds.length === 0) return [];
+  const judgements = await fetchByIds<{ id: string }>('crawl_judgements', 'event_id', eventIds, 'id');
+  const judgementIds = judgements.map((judgement) => judgement.id);
+  if (judgementIds.length === 0) return [];
+  const rows = await fetchByIds<ResultRow>('crawl_results', 'judgement_id', judgementIds, RESULT_COLUMNS);
+  return rows.map(toResult);
+}
+
+/** Cadastro dos cães vistos em pista. Lista vazia enquanto a migração 0015 não rodou. */
+export async function listBreedProfiles(): Promise<BreedProfile[]> {
+  const rows: BreedProfile[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from('crawl_dogs')
+      .select('registration_number, name, owner_name, breeder, handler_name')
+      .order('registration_number')
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) {
+      if (/crawl_dogs|schema cache|PGRST205/i.test(error.message)) return [];
+      throw error;
+    }
+    const page = (data ?? []) as {
+      registration_number: string;
+      name: string | null;
+      owner_name: string | null;
+      breeder: string | null;
+      handler_name: string | null;
+    }[];
+    rows.push(
+      ...page.map((row) => ({
+        registrationNumber: row.registration_number,
+        name: row.name,
+        ownerName: row.owner_name,
+        breeder: row.breeder,
+        handlerName: row.handler_name,
+      })),
+    );
+    if (page.length < PAGE_SIZE) return rows;
+  }
 }

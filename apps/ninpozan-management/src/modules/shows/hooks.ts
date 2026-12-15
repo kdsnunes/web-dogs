@@ -16,7 +16,7 @@ import {
   type DogTitleFormValues,
 } from './titlesApi';
 import { listCircularOverview, reviewOffering } from './circularsApi';
-import { listPistaEvents, listPistaResults } from './pistaApi';
+import { listBreedProfiles, listBreedResults, listPistaEvents, listPistaResults } from './pistaApi';
 import type { DogIdentity } from './pista';
 import type { ShowPlanStatus } from './types';
 
@@ -55,6 +55,16 @@ export function usePistaResults(dogs: DogIdentity[] | undefined) {
     queryFn: () => listPistaResults(identities),
     enabled: dogs !== undefined,
   });
+}
+
+/** Todos os Shibas de um ano, para o monitor da raça. */
+export function useBreedResults(year: number) {
+  return useQuery({ queryKey: ['breed-results', year], queryFn: () => listBreedResults(year) });
+}
+
+/** Proprietário e criador dos cães vistos em pista. */
+export function useBreedProfiles() {
+  return useQuery({ queryKey: ['breed-profiles'], queryFn: () => listBreedProfiles() });
 }
 
 export function useShows(year: number) {

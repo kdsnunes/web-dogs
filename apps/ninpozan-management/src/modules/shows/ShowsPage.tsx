@@ -8,6 +8,7 @@ import {
   MapPin,
   Trophy,
   Award,
+  PawPrint,
 } from 'lucide-react';
 import { useOrganization } from '@/modules/organization/useOrganization';
 import { Button } from '@/components/ui';
@@ -18,9 +19,10 @@ import { ShowFormDialog } from './ShowFormDialog';
 import { ShowPlansDialog } from './ShowPlansDialog';
 import { SourceCalendar } from './SourceCalendar';
 import { TitlesTab } from './TitlesTab';
+import { BreedTab } from './BreedTab';
 import { showPlanStatusLabels, type Show, type ShowPlan } from './types';
 
-type Tab = 'calendario' | 'resultados' | 'titulos';
+type Tab = 'calendario' | 'resultados' | 'titulos' | 'raca';
 type CalendarView = 'meus' | 'fontes';
 
 const currentYear = new Date().getFullYear();
@@ -35,7 +37,7 @@ export function ShowsPage() {
       <header className="mb-6">
         <h1 className="text-2xl font-semibold text-ink">Shows</h1>
         <p className="mt-1 text-sm text-ink-muted">
-          Calendário de exposições, resultados de pista e títulos dos cães.
+          Calendário, títulos do canil e o movimento da raça em pista.
         </p>
       </header>
 
@@ -49,11 +51,15 @@ export function ShowsPage() {
         <TabButton active={tab === 'resultados'} onClick={() => setTab('resultados')}>
           <Trophy size={16} /> Resultados
         </TabButton>
+        <TabButton active={tab === 'raca'} onClick={() => setTab('raca')}>
+          <PawPrint size={16} /> Raça
+        </TabButton>
       </div>
 
       {tab === 'calendario' && <CalendarTab orgId={org?.organizationId} />}
       {tab === 'titulos' && <TitlesTab orgId={org?.organizationId} />}
       {tab === 'resultados' && <ResultsTab />}
+      {tab === 'raca' && <BreedTab />}
     </div>
   );
 }

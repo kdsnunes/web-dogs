@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Plus, Pencil, Trash2, CalendarClock, HeartPulse } from 'lucide-react';
+import { Plus, Pencil, Trash2, CalendarClock, HeartPulse, Droplets, Utensils } from 'lucide-react';
 import { differenceInCalendarDays, parseISO } from 'date-fns';
 import { useHealthEvents, useDeleteHealthEvent } from './hooks';
 import { useOrganization } from '@/modules/organization/useOrganization';
 import { useDogs } from '@/modules/dogs/hooks';
 import { useItems } from '@/modules/inventory/hooks';
 import { HealthEventFormDialog } from './HealthEventFormDialog';
+import { FeedingReport } from './FeedingReport';
+import { BATH_SUBCATEGORY } from '@/modules/taxonomy';
 import type { HealthEvent } from './types';
 import { Button } from '@/components/ui';
 import { formatDateBR } from '@/lib/date';
@@ -39,11 +41,22 @@ export function HealthPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<HealthEvent | null>(null);
   const [dogFilter, setDogFilter] = useState('');
+  const [tab, setTab] = useState<'registros' | 'racao'>('registros');
 
   const filtered = useMemo(
     () => (events ?? []).filter((e) => !dogFilter || e.dog_id === dogFilter),
     [events, dogFilter],
   );
+
+  const lastBaths = useMemo(() => {
+    const latest = new Map<string, HealthEvent>();
+    for (const event of filtered) {
+      if (event.subcategory !== BATH_SUBCATEGORY) continue;
+      const current = latest.get(event.dog_id);
+      if (!current || event.event_date > current.event_date) latest.set(event.dog_id, event);
+    }
+    return [...latest.values()].sort((a, b) => b.event_date.localeCompare(a.event_date));
+  }, [filtered]);
 
   const upcoming = useMemo(
     () =>
@@ -81,7 +94,7 @@ export function HealthPage() {
         <div>
           <h1 className="text-2xl font-semibold text-ink">Saúde &amp; Protocolos</h1>
           <p className="mt-1 text-sm text-ink-muted">
-            Aplicações de produtos (com baixa no estoque) e eventos clínicos.
+            Protocolos, banhos e a ração que cada cão comeu.
           </p>
         </div>
         <Button onClick={openNew} disabled={!org || !hasDogs}>
@@ -97,6 +110,29 @@ export function HealthPage() {
       )}
 
       {hasDogs && (
+        <div className="mb-6 flex gap-1 rounded-xl bg-paper-alt p-1 text-sm">
+          <button
+            type="button"
+            onClick={() => setTab('registros')}
+            className={`inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 font-medium transition ${
+              tab === 'registros' ? 'bg-paper-card text-ink shadow-sm' : 'text-ink-soft hover:text-ink'
+            }`}
+          >
+            <HeartPulse size={16} /> Registros
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('racao')}
+            className={`inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 font-medium transition ${
+              tab === 'racao' ? 'bg-paper-card text-ink shadow-sm' : 'text-ink-soft hover:text-ink'
+            }`}
+          >
+            <Utensils size={16} /> Ração
+          </button>
+        </div>
+      )}
+
+      {hasDogs && tab === 'registros' && (
         <div className="mb-6">
           <label className="inline-flex items-center gap-2 text-sm text-ink-soft">
             Filtrar por cão:
@@ -123,8 +159,34 @@ export function HealthPage() {
         </p>
       )}
 
-      {!isLoading && !isError && (
+      {!isLoading && !isError && tab === 'racao' && dogs && (
+        <FeedingReport events={events ?? []} dogs={dogs} />
+      )}
+
+      {!isLoading && !isError && tab === 'registros' && (
         <>
+          {lastBaths.length > 0 && (
+            <section className="mb-8">
+              <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-ink-muted">
+                <Droplets size={16} />
+                Último banho
+              </h2>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {lastBaths.map((event) => (
+                  <button
+                    key={event.id}
+                    type="button"
+                    onClick={() => openEdit(event)}
+                    className="rounded-xl border border-black/5 bg-paper-card p-4 text-left transition hover:border-brand/30"
+                  >
+                    <span className="text-sm font-medium text-ink">{event.dogs?.name ?? 'Cão'}</span>
+                    <p className="mt-1 text-sm text-ink-soft">{formatDateBR(event.event_date)}</p>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
           {upcoming.length > 0 && (
             <section className="mb-8">
               <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-ink-muted">
