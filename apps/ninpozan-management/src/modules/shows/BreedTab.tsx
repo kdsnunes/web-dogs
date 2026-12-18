@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useDogs } from '@/modules/dogs/hooks';
 import { formatDateBR } from '@/lib/date';
 import {
@@ -9,10 +9,10 @@ import {
   type BreedDog,
   type BreedScope,
 } from './breed';
-import { useBreedProfiles, useBreedResults } from './hooks';
+import { useBreedProfiles, useBreedResults, useBreedYears } from './hooks';
+import type { PistaResult } from './pista';
 
 const currentYear = new Date().getFullYear();
-const yearOptions = [currentYear - 1, currentYear, currentYear + 1];
 
 const scopes: { id: BreedScope; label: string }[] = [
   { id: 'rivais', label: 'Rivais' },
@@ -40,6 +40,7 @@ function formatSex(sex: string | null): string | null {
 export function BreedTab() {
   const { data: kennel, isLoading: loadingDogs } = useDogs();
   const { data: profiles, isLoading: loadingProfiles } = useBreedProfiles();
+  const { data: years, isLoading: loadingYears } = useBreedYears();
   const [year, setYear] = useState<YearFilter>(currentYear);
   const [scope, setScope] = useState<BreedScope>('rivais');
   const [query, setQuery] = useState('');
@@ -47,13 +48,18 @@ export function BreedTab() {
   const { data: results, isLoading, error } = useBreedResults(year);
   const today = todayInSaoPaulo();
 
+  useEffect(() => {
+    if (!years || years.length === 0 || year === 'all' || years.includes(year)) return;
+    setYear(years.includes(currentYear) ? currentYear : years[0]);
+  }, [years, year]);
+
   const summary = useMemo(
     () => summarizeBreed(results ?? [], kennel ?? [], profiles ?? [], scope, query),
     [results, kennel, profiles, scope, query],
   );
   const repeatedJudge = summary.dogs.some((dog) => dog.certs.some((cert) => cert.obtained > cert.valid));
 
-  if (loadingDogs || loadingProfiles || isLoading) {
+  if (loadingDogs || loadingProfiles || loadingYears || isLoading) {
     return <p className="text-sm text-ink-muted">Carregando…</p>;
   }
   if (error) {
@@ -64,41 +70,46 @@ export function BreedTab() {
     );
   }
 
-  const period = year === 'all' ? 'todos os anos coletados' : String(year);
+  const oldest = years && years.length > 0 ? years[years.length - 1] : null;
+  const newest = years?.[0] ?? null;
+  const spansYears = year === 'all' && oldest != null && newest != null && oldest !== newest;
+  const period = spansYears
+    ? `${oldest} a ${newest}`
+    : year === 'all'
+      ? oldest
+        ? String(oldest)
+        : 'todos os anos coletados'
+      : String(year);
 
   return (
     <div>
       <p className="mb-4 max-w-3xl text-sm text-ink-soft">
-        Shibas em pista em {period}. CAC, CCJ, CCF, CCI e CCV contam cada um para o seu título, e só
+        Shibas em pista {spansYears ? 'de' : 'em'} {period}. CAC, CCJ, CCF, CCI e CCV contam cada um para o seu título, e só
         uma vez por árbitro. CGC, reserva e os certificados pan-americano, latino e internacional não
         entram nessa conta. MR é o melhor da raça.
       </p>
 
       <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <FilterGroup label="Ano">
-            {yearOptions.map((option) => (
-              <FilterButton
-                key={option}
-                active={option === year}
-                onClick={() => {
-                  setYear(option);
-                  setSelected(null);
-                }}
-              >
-                {option}
-              </FilterButton>
-            ))}
-            <FilterButton
-              active={year === 'all'}
-              onClick={() => {
-                setYear('all');
+          <label className="flex items-center gap-1.5">
+            <span className="text-xs font-medium text-ink-muted">Ano</span>
+            <select
+              value={year === 'all' ? 'all' : String(year)}
+              onChange={(event) => {
+                const value = event.target.value;
+                setYear(value === 'all' ? 'all' : Number(value));
                 setSelected(null);
               }}
+              className="rounded-lg border border-black/10 bg-white px-2.5 py-1 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
             >
-              Todos
-            </FilterButton>
-          </FilterGroup>
+              <option value="all">Todos</option>
+              {(years ?? []).map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+          </label>
           <FilterGroup label="Cães">
             {scopes.map((item) => (
               <FilterButton
@@ -134,7 +145,7 @@ export function BreedTab() {
       </div>
 
       <p className="mb-2 text-xs text-ink-muted">
-        {summary.shown} cão(ões) · {(results ?? []).length} participação(ões) em {period}
+        {summary.shown} cão(ões) · {(results ?? []).length} participação(ões) {spansYears ? 'de' : 'em'} {period}
       </p>
 
       {summary.dogs.length === 0 ? (
@@ -244,6 +255,18 @@ function FilterButton({
   );
 }
 
+function resultsByYear(results: PistaResult[]): { year: number; showYear: boolean; rows: PistaResult[] }[] {
+  const groups = new Map<number, PistaResult[]>();
+  for (const row of [...results].reverse()) {
+    const year = Number(row.date.slice(0, 4));
+    const list = groups.get(year) ?? [];
+    list.push(row);
+    groups.set(year, list);
+  }
+  const ordered = [...groups.entries()].sort((a, b) => b[0] - a[0]);
+  return ordered.map(([year, rows]) => ({ year, showYear: ordered.length > 1, rows }));
+}
+
 function CertPills({ dog }: { dog: BreedDog }) {
   const visible = dog.certs.filter((cert) => cert.valid > 0 || cert.obtained > 0);
   if (visible.length === 0) return <p className="text-right text-ink-muted">—</p>;
@@ -309,21 +332,32 @@ function DogDetail({ dog, today }: { dog: BreedDog; today: string }) {
           ))}
       </div>
 
-      <ul className="mt-3 space-y-1.5">
-        {[...dog.results].reverse().map((row) => (
-          <li key={row.id} className="text-sm text-ink-soft">
-            <span className="font-medium text-ink">{formatDateBR(row.date)}</span>
-            {' · '}
-            {row.showName}
-            {' · '}
-            {classLabel(row.classCode)}
-            {row.placement && row.placement !== '---' ? ` ${row.placement}` : ''}
-            {row.judge ? ` · ${row.judge}` : ''}
-            {row.awards.length > 0 ? ` · ${row.awards.map((award) => award.code).join(' ')}` : ''}
-            {row.breedAwards.length > 0 ? ` · ${row.breedAwards.join(' ')}` : ''}
-          </li>
+      <div className="mt-3 space-y-3">
+        {resultsByYear(dog.results).map((group) => (
+          <section key={group.year}>
+            {group.showYear && (
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                {group.year} · {group.rows.length} {group.rows.length === 1 ? 'exposição' : 'exposições'}
+              </p>
+            )}
+            <ul className="space-y-1.5">
+              {group.rows.map((row) => (
+                <li key={row.id} className="text-sm text-ink-soft">
+                  <span className="font-medium text-ink">{formatDateBR(row.date)}</span>
+                  {' · '}
+                  {row.showName}
+                  {' · '}
+                  {classLabel(row.classCode)}
+                  {row.placement && row.placement !== '---' ? ` ${row.placement}` : ''}
+                  {row.judge ? ` · ${row.judge}` : ''}
+                  {row.awards.length > 0 ? ` · ${row.awards.map((award) => award.code).join(' ')}` : ''}
+                  {row.breedAwards.length > 0 ? ` · ${row.breedAwards.join(' ')}` : ''}
+                </li>
+              ))}
+            </ul>
+          </section>
         ))}
-      </ul>
+      </div>
     </div>
   );
 }

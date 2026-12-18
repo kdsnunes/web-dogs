@@ -16,7 +16,7 @@ import {
   type DogTitleFormValues,
 } from './titlesApi';
 import { listCircularOverview, reviewOffering } from './circularsApi';
-import { listBreedProfiles, listBreedResults, listPistaEvents, listPistaResults } from './pistaApi';
+import { listBreedProfiles, listBreedResults, listBreedYears, listPistaEvents, listPistaResults } from './pistaApi';
 import type { DogIdentity } from './pista';
 import type { ShowPlanStatus } from './types';
 
@@ -55,6 +55,11 @@ export function usePistaResults(dogs: DogIdentity[] | undefined) {
     queryFn: () => listPistaResults(identities),
     enabled: dogs !== undefined,
   });
+}
+
+/** Anos com resultado já gravado, do mais recente ao mais antigo. */
+export function useBreedYears() {
+  return useQuery({ queryKey: ['breed-years'], queryFn: () => listBreedYears() });
 }
 
 /** Todos os Shibas de um ano, para o monitor da raça. */

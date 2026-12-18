@@ -160,19 +160,54 @@ async function fetchByIds<T>(table: 'crawl_judgements' | 'crawl_results', column
  * eles continuam em `listPistaResults`, restrita ao cadastro.
  */
 export async function listBreedResults(year: number | null): Promise<PistaResult[]> {
-  let eventsQuery = supabase.from('crawl_events').select('id');
-  if (year != null) {
-    eventsQuery = eventsQuery.gte('event_date', `${year}-01-01`).lt('event_date', `${year + 1}-01-01`);
-  }
-  const { data: events, error } = await eventsQuery;
-  if (error) throw error;
-  const eventIds = ((events ?? []) as { id: string }[]).map((event) => event.id);
+  const eventIds = await listCollectedEventIds(year);
   if (eventIds.length === 0) return [];
   const judgements = await fetchByIds<{ id: string }>('crawl_judgements', 'event_id', eventIds, 'id');
   const judgementIds = judgements.map((judgement) => judgement.id);
   if (judgementIds.length === 0) return [];
   const rows = await fetchByIds<ResultRow>('crawl_results', 'judgement_id', judgementIds, RESULT_COLUMNS);
   return rows.map(toResult);
+}
+
+/** Anos que já têm resultado coletado, do mais recente ao mais antigo. */
+export async function listBreedYears(): Promise<number[]> {
+  const years = new Set<number>();
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from('crawl_events')
+      .select('event_date')
+      .not('results_collected_at', 'is', null)
+      .order('event_date', { ascending: false })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    const page = (data ?? []) as { event_date: string }[];
+    for (const row of page) {
+      const year = Number(row.event_date.slice(0, 4));
+      if (Number.isInteger(year)) years.add(year);
+    }
+    if (page.length < PAGE_SIZE) break;
+  }
+  return [...years].sort((a, b) => b - a);
+}
+
+async function listCollectedEventIds(year: number | null): Promise<string[]> {
+  const ids: string[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    let query = supabase
+      .from('crawl_events')
+      .select('id')
+      .not('results_collected_at', 'is', null)
+      .order('id')
+      .range(from, from + PAGE_SIZE - 1);
+    if (year != null) {
+      query = query.gte('event_date', `${year}-01-01`).lt('event_date', `${year + 1}-01-01`);
+    }
+    const { data, error } = await query;
+    if (error) throw error;
+    const page = (data ?? []) as { id: string }[];
+    ids.push(...page.map((event) => event.id));
+    if (page.length < PAGE_SIZE) return ids;
+  }
 }
 
 /** Cadastro dos cães vistos em pista. Lista vazia enquanto a migração 0015 não rodou. */

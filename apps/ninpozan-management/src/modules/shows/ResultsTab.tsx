@@ -170,20 +170,20 @@ export function ResultsTab() {
             </select>
           </label>
           {years.length > 1 && (
-            <div className="flex gap-1 rounded-lg border border-black/10 bg-paper-card p-1">
-              {years.map((y) => (
-                <button
-                  key={y}
-                  type="button"
-                  onClick={() => setYear(y)}
-                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
-                    y === activeYear ? 'bg-brand text-white' : 'text-ink-soft hover:bg-paper-alt'
-                  }`}
-                >
-                  {y}
-                </button>
-              ))}
-            </div>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-ink-soft">Ano</span>
+              <select
+                value={activeYear}
+                onChange={(event) => setYear(Number(event.target.value))}
+                className="rounded-lg border border-black/10 bg-white px-3 py-2 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+              >
+                {years.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
         </div>
         <p className="text-xs text-ink-muted">

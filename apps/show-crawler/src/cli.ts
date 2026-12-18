@@ -8,7 +8,7 @@ import { TargetMatcher } from './core/targets';
 import { JsonSink } from './sinks/json';
 import { createSupabase, loadSupabaseTargets, SupabaseSink } from './sinks/supabase';
 import { collectCirculars } from './circulars/pipeline';
-import { runArchiveImport } from './archive/run';
+import { ArchiveImport } from './archive/import';
 import { createPortugueseOcr } from './circulars/ocr';
 import { MemoryCircularStore, SupabaseCircularStore } from './circulars/store';
 import { createSource, sourceIds } from './sources';
@@ -39,11 +39,13 @@ Opções de "results"
 do ano. Para o ano inteiro: --from aaaa-01-01. O mesmo arquivo (mesmo hash) não é reprocessado.
 A migração 0013_circulars.sql precisa estar aplicada no Supabase.
 
-"import" lê resultados_AAAA.json e caes.json. Arquivo sem mudança é pulado.
+"import" chama ArchiveImport.run(): lê resultados_AAAA.json e caes.json.
+Arquivo sem mudança é pulado. JSON ainda incompleto fica para a próxima passagem.
   --dir <pasta>         Pasta dos JSON (padrão: o crawler/data do sistema de gestão).
-  --watch               Repete a leitura. Útil enquanto o robô ainda está gravando páginas.
+  --watch               Repete a leitura enquanto anos antigos ainda estão sendo gravados.
   --interval <segundos> Intervalo do --watch (padrão: 60, mínimo: 15).
   --force               Relê mesmo que o arquivo não tenha mudado.
+A coleta diária não usa --watch: chama este comando uma vez, ao terminar.
 A migração 0015_crawl_dogs.sql grava o cadastro da raça (proprietário e criador).
 `;
 
@@ -91,14 +93,12 @@ async function main(): Promise<number> {
       console.error(`Intervalo inválido: "${values.interval}".`);
       return 1;
     }
-    return runArchiveImport({
-      config,
+    return ArchiveImport.run({
       dir: values.dir,
       dryRun: values['dry-run'],
       force: values.force,
       watch: values.watch,
       intervalMs: intervalSeconds * 1000,
-      log,
     });
   }
   const today = new Date().toISOString().slice(0, 10);

@@ -46,6 +46,46 @@ de registro** ou **nome registrado**. O registro é o critério principal; o nom
 serve de reserva, porque as fontes às vezes grafam o registro de outra forma. `--all-dogs`
 mantém todos os cães das raças configuradas.
 
+## Importar o arquivo da raça
+
+O coletor externo grava o JSON em `apps/ninpozan-management/crawler/data/`
+(`caes.json` e um `resultados_AAAA.json` por ano, de 2006 em diante). Este projeto
+só lê esses arquivos e grava nas tabelas `crawl_*`. Não baixa o DogShow.
+
+Ao terminar a coleta do dia, a partir de 01/02/2027, rode uma vez:
+
+```bash
+cd apps/show-crawler
+npm run crawl -- import
+```
+
+Isso chama a classe `ArchiveImport`, método `run()`, em `src/archive/import.ts`.
+Pode chamar o método direto, se o coletor estiver neste projeto:
+
+```ts
+import { ArchiveImport } from './archive/import';
+
+const code = await ArchiveImport.run();
+```
+
+O código de saída é 0 quando gravou ou não havia mudança, 2 se algum arquivo falhou
+e 1 se faltou configuração ou a pasta. Arquivo igual ao da última carga é ignorado.
+JSON ainda incompleto é pulado e entra na próxima passagem. Repetir o comando não
+duplica resultado.
+
+Enquanto os anos anteriores a 2015 ainda estão sendo gravados, deixe um terminal aberto:
+
+```bash
+npm run crawl -- import --watch
+```
+
+Ele relê a pasta a cada 60 segundos (`--interval` muda isso, mínimo 15) e grava só o
+arquivo novo. A coleta diária não precisa de `--watch`: uma chamada no fim basta.
+
+A migração `0015_crawl_dogs.sql` precisa estar aplicada para gravar proprietário,
+criador e data de nascimento. Sem ela, os resultados entram e o cadastro do cão fica
+para a passagem seguinte.
+
 ## Arquitetura
 
 ```
@@ -54,6 +94,7 @@ src/
   sources/     um diretório por fonte (dogshow/)
   sinks/       destinos: json.ts e supabase.ts
   cli.ts       linha de comando
+  archive/     importa o JSON local (classe ArchiveImport)
 ```
 
 - **Modelo comum** (`core/model.ts`): evento → julgamento de uma raça em uma exposição →
